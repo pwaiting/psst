@@ -1,0 +1,100 @@
+import AppKit
+import PsstCore
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let store: ItemStore
+    let panelController: PanelController
+    private var startupError: Error?
+
+    override init() {
+        do {
+            let url = try FileItemStorage.defaultFileURL()
+            store = try ItemStore(storage: FileItemStorage(fileURL: url))
+        } catch {
+            // The app quits right after launch (see below), so this empty
+            // placeholder is never used to capture anything.
+            startupError = error
+            store = try! ItemStore(storage: InMemoryItemStorage())
+        }
+        panelController = PanelController(store: store)
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if let startupError {
+            showStartupFailure(startupError)
+            NSApp.terminate(nil)
+            return
+        }
+        reportLoadOutcome()
+        // Always show the panel on launch: the menu bar icon can end up hidden
+        // behind the notch, so the panel must be reachable without it.
+        panelController.show()
+    }
+
+    /// Psst is launched again while already running (Spotlight, Finder, Dock).
+    /// Bring the panel forward so the user always has a way back to it.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        panelController.bringToFront()
+        return true
+    }
+
+    /// Closing the panel hides it. Quitting is done from the menu bar menu.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    // MARK: - TEMPORARY test items (removed when quick capture lands in milestone 4)
+
+    private var testItemCount = 0
+
+    func addTestItem(_ priority: Priority) {
+        testItemCount += 1
+        store.add(title: "Test \(priority.rawValue) item \(testItemCount)", priority: priority)
+        if priority == .normal {
+            panelController.show()
+        } else {
+            panelController.slideIn()
+        }
+    }
+
+    // MARK: - Startup problems
+
+    private func showStartupFailure(_ error: Error) {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Psst can't open its data"
+        alert.informativeText = """
+            Psst quit without changing anything, so nothing you captured has been lost.
+
+            \(error.localizedDescription)
+            """
+        alert.runModal()
+    }
+
+    private func reportLoadOutcome() {
+        let preserved: URL
+        let message: String
+        switch store.loadOutcome {
+        case .fresh, .loaded:
+            return
+        case .recoveredFromBackup(let url):
+            preserved = url
+            message = "Psst couldn't read its data file, so it restored your items from the most recent backup. Anything captured since that backup may be missing."
+        case .startedEmpty(let url):
+            preserved = url
+            message = "Psst couldn't read its data file and there was no usable backup, so it started empty."
+        }
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Psst had a problem with its data"
+        alert.informativeText = "\(message)\n\nThe unreadable file was kept, not deleted:\n\(preserved.path)"
+        alert.addButton(withTitle: "Show in Finder")
+        alert.addButton(withTitle: "OK")
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.activateFileViewerSelecting([preserved])
+        }
+    }
+}

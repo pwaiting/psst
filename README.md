@@ -42,7 +42,7 @@ than a reflex.
 Requirements:
 
 - macOS 14 or later
-- Xcode 16 or later (full Xcode, not just the Command Line Tools)
+- Xcode 26 or later (full Xcode, not just the Command Line Tools)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 
 ```sh

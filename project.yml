@@ -1,0 +1,45 @@
+name: Psst
+
+options:
+  bundleIdPrefix: com.pwaiting
+  createIntermediateGroups: true
+  deploymentTarget:
+    macOS: "14.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  PsstCore:
+    path: Packages/PsstCore
+  KeyboardShortcuts:
+    url: https://github.com/sindresorhus/KeyboardShortcuts
+    from: 3.1.0
+
+targets:
+  Psst:
+    type: application
+    platform: macOS
+    sources:
+      - Psst
+    dependencies:
+      - package: PsstCore
+      - package: KeyboardShortcuts
+    info:
+      path: Psst/Info.plist
+      properties:
+        CFBundleDisplayName: Psst
+        LSMinimumSystemVersion: "14.0"
+        NSHumanReadableCopyright: "MIT License"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pwaiting.Psst
+        # "Sign to Run Locally": ad-hoc signing, no developer account needed.
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        ENABLE_HARDENED_RUNTIME: NO
+        GENERATE_INFOPLIST_FILE: NO

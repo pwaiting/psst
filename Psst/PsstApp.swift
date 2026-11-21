@@ -8,7 +8,7 @@ struct PsstApp: App {
     var body: some Scene {
         MenuBarExtra("Psst", systemImage: "bell") {
             Button("Show Psst") {
-                delegate.panelController.bringToFront()
+                delegate.panelController?.bringToFront()
             }
 
             // TEMPORARY: removed when quick capture lands in milestone 4.

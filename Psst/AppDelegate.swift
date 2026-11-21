@@ -4,7 +4,9 @@ import PsstCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let store: ItemStore
-    let panelController: PanelController
+    /// Created once launching has finished, not in `init`: a window created
+    /// before the app is up can pick up the wrong (light) appearance.
+    private(set) var panelController: PanelController?
     private var startupError: Error?
 
     override init() {
@@ -17,7 +19,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             startupError = error
             store = try! ItemStore(storage: InMemoryItemStorage())
         }
-        panelController = PanelController(store: store)
         super.init()
     }
 
@@ -27,16 +28,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        let controller = PanelController(store: store)
+        panelController = controller
         reportLoadOutcome()
         // Always show the panel on launch: the menu bar icon can end up hidden
         // behind the notch, so the panel must be reachable without it.
-        panelController.show()
+        controller.show()
     }
 
     /// Psst is launched again while already running (Spotlight, Finder, Dock).
     /// Bring the panel forward so the user always has a way back to it.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        panelController.bringToFront()
+        panelController?.bringToFront()
         return true
     }
 
@@ -53,9 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         testItemCount += 1
         store.add(title: "Test \(priority.rawValue) item \(testItemCount)", priority: priority)
         if priority == .normal {
-            panelController.show()
+            panelController?.show()
         } else {
-            panelController.slideIn()
+            panelController?.slideIn()
         }
     }
 

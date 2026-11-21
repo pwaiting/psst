@@ -80,6 +80,88 @@ import Testing
         #expect(storage.saved?.items.map(\.title) == ["important", "next"])
     }
 
+    // MARK: - Nothing leaves the list without an explicit action
+
+    /// Regression guard for the milestone 3 report of items "vanishing" from the
+    /// panel. At the data layer, only complete() and drop() end an item; time
+    /// passing, nudges, escalation, snooze expiry, saving and relaunching never do.
+    @Test func activeItemsStayActiveUntilExplicitlyResolved() throws {
+        let storage = InMemoryItemStorage()
+        var store = try makeStore(storage)
+        let normal = try #require(store.add(title: "normal"))
+        let alert = try #require(store.add(title: "alert", priority: .alert))
+        let urgent = try #require(store.add(title: "urgent", priority: .urgent))
+        let snoozed = try #require(store.add(title: "snoozed", priority: .urgent))
+        try store.snooze(snoozed.id, until: current.addingTimeInterval(3600))
+        let ids = [normal.id, alert.id, urgent.id, snoozed.id]
+
+        for step in 0..<200 {  // about 33 hours of nudges, in 10-minute steps
+            store.processDueNudges()
+            _ = store.pendingCarryover()
+            advance(minutes: 10)
+            if step % 50 == 0 { store = try makeStore(storage) }  // relaunch now and then
+            for id in ids {
+                #expect(store.item(id: id)?.status == .active, "item \(id) at step \(step)")
+            }
+        }
+        #expect(storage.saved?.items.allSatisfy { $0.status == .active } == true)
+
+        store.complete(normal.id)
+        #expect(store.item(id: normal.id)?.status == .done)
+    }
+
+    // MARK: - Reopen (undo Done)
+
+    @Test func reopenRestoresAResolvedItem() throws {
+        let storage = InMemoryItemStorage()
+        let store = try makeStore(storage)
+        let item = try #require(store.add(title: "x", priority: .urgent))
+        store.complete(item.id)
+        #expect(store.visibleItems().isEmpty)
+
+        store.reopen(item.id)
+        #expect(store.visibleItems().map(\.id) == [item.id])
+        #expect(store.item(id: item.id)?.resolvedAt == nil)
+        #expect(storage.saved?.items.first?.status == .active)
+    }
+
+    // MARK: - Editing
+
+    @Test func renameSavesImmediately() throws {
+        let storage = InMemoryItemStorage()
+        let store = try makeStore(storage)
+        let item = try #require(store.add(title: "old"))
+        #expect(store.rename(item.id, to: "new text"))
+        #expect(store.item(id: item.id)?.title == "new text")
+        #expect(storage.saved?.items.first?.title == "new text")
+    }
+
+    @Test func blankRenameIsRejectedAndKeepsTheOriginal() throws {
+        let storage = InMemoryItemStorage()
+        let store = try makeStore(storage)
+        let item = try #require(store.add(title: "keep me"))
+        #expect(!store.rename(item.id, to: ""))
+        #expect(!store.rename(item.id, to: "  \n "))
+        #expect(store.item(id: item.id)?.title == "keep me")
+        #expect(storage.saved?.items.first?.title == "keep me")
+    }
+
+    @Test func renameOfUnknownItemIsRejected() throws {
+        let store = try makeStore()
+        #expect(!store.rename(UUID(), to: "x"))
+    }
+
+    @Test func renameKeepsEverythingElse() throws {
+        let store = try makeStore()
+        let item = try #require(store.add(title: "a", priority: .urgent))
+        store.processDueNudges()
+        let before = try #require(store.item(id: item.id))
+        store.rename(item.id, to: "b")
+        var expected = before
+        expected.title = "b"
+        #expect(store.item(id: item.id) == expected)
+    }
+
     // MARK: - Ordering
 
     @Test func visibleItemsAreOrderedByPriorityThenAge() throws {

@@ -91,6 +91,29 @@ public final class ItemStore {
         resolve(id, as: .dropped)
     }
 
+    /// Brings a done or dropped item back, for undoing an accidental Done.
+    public func reopen(_ id: PsstItem.ID) {
+        mutate(id) { item in
+            guard item.status != .active else { return }
+            item.status = .active
+            item.resolvedAt = nil
+        }
+    }
+
+    /// Changes an item's text. Blank text is rejected and the original is kept.
+    /// Returns true if the item now has the new text.
+    @discardableResult
+    public func rename(_ id: PsstItem.ID, to title: String) -> Bool {
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let index = items.firstIndex(where: { $0.id == id }) else {
+            return false
+        }
+        guard items[index].title != title else { return true }
+        items[index].title = title
+        persist()
+        return true
+    }
+
     public func setPriority(_ id: PsstItem.ID, to priority: Priority) {
         mutate(id) { item in
             guard item.priority != priority else { return }

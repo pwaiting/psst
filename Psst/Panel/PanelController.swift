@@ -14,7 +14,7 @@ final class PanelController {
     init(store: ItemStore) {
         panel = FloatingPanel(contentSize: NSSize(width: 360, height: 440))
 
-        let hosting = NSHostingView(rootView: PanelView(store: store))
+        let hosting = FirstMouseHostingView(rootView: PanelView(store: store))
         // The panel's size belongs to the user, not to SwiftUI's ideal size.
         hosting.sizingOptions = []
         panel.contentView = hosting
@@ -95,4 +95,11 @@ final class PanelController {
         }
         if !onScreen { moveToDefaultPosition() }
     }
+}
+
+/// Lets the very first click on the panel reach its views, even when Psst is
+/// not the active app. Without this a click can be spent just focusing the
+/// window, and the first click of a quick double-click is lost.
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

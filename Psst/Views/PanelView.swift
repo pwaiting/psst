@@ -4,6 +4,7 @@ import SwiftUI
 import PsstCore
 
 private let log = Logger(subsystem: "com.pwaiting.Psst", category: "panel")
+private let editLog = Logger(subsystem: "com.pwaiting.Psst", category: "edit")
 
 /// The floating panel's content: one large focus item, the rest smaller below.
 struct PanelView: View {
@@ -97,7 +98,9 @@ private struct PanelContent: View {
         // Titles and buttons handle their own clicks first.
         .contentShape(Rectangle())
         .onTapGesture {
+            guard EditFocus.isEditing else { return }
             NSApp.floatingPanel?.makeFirstResponder(nil)
+            EditFocus.finish(reason: "blank click", restoreFocus: true)
         }
     }
 
@@ -183,6 +186,9 @@ private struct EditableTitle: View {
     let onCommit: (String) -> Bool
 
     @State private var isEditing = false
+    /// True from the first click until the field is showing (or we give up).
+    /// A quick second click must not start a second edit.
+    @State private var isStarting = false
     @State private var draft = ""
     @FocusState private var focused: Bool
 
@@ -193,10 +199,10 @@ private struct EditableTitle: View {
                     .textFieldStyle(.plain)
                     .font(font)
                     .focused($focused)
-                    .onSubmit(commit)
-                    .onExitCommand(perform: cancel)
+                    .onSubmit { commit(reason: "return", restoreFocus: true) }
+                    .onExitCommand { cancel(reason: "escape", restoreFocus: true) }
                     .onChange(of: focused) { _, isFocused in
-                        if !isFocused { commit() }
+                        if !isFocused { commit(reason: "focus lost", restoreFocus: false) }
                     }
                     .onAppear {
                         focused = true
@@ -207,10 +213,11 @@ private struct EditableTitle: View {
                     }
                     // If the view goes away mid-edit (the list reordered), the
                     // draft is saved rather than lost.
-                    .onDisappear(perform: commit)
+                    .onDisappear { commit(reason: "view removed", restoreFocus: false) }
                     // Clicking into another app takes key status from the panel.
+                    // The draft is saved; the user's choice of app is left alone.
                     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
-                        if note.object is FloatingPanel { commit() }
+                        if note.object is FloatingPanel { commit(reason: "panel lost key", restoreFocus: false) }
                     }
                     .padding(.horizontal, 4)
                     .padding(.vertical, 2)
@@ -226,14 +233,29 @@ private struct EditableTitle: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        // Show the field only once Psst really holds the keyboard.
-                        // Otherwise someone could start typing into a field that
-                        // isn't focused, and the keystrokes would go to whatever
-                        // app is behind the panel.
+                        let clicks = NSApp.currentEvent?.clickCount ?? 0
+                        let wasActive = NSApp.isActive
+                        let panelKey = NSApp.floatingPanel?.isKeyWindow ?? false
+                        editLog.notice("edit attempt: clicks=\(clicks) appActive=\(wasActive, privacy: .public) panelKey=\(panelKey, privacy: .public) editing=\(isEditing, privacy: .public) starting=\(isStarting, privacy: .public)")
+                        // The first click of a quick double-click starts the edit;
+                        // the second must not start another.
+                        guard !isEditing, !isStarting else { return }
+                        isStarting = true
                         Task { @MainActor in
-                            guard await EditFocus.begin() else { return }
+                            defer { isStarting = false }
+                            let began = Date()
+                            // Show the field only once Psst really holds the keyboard.
+                            // Otherwise typing would go to whatever app is behind the
+                            // panel. If focus can't be had, don't start, and don't
+                            // move the user's focus anywhere either.
+                            guard await EditFocus.begin() else {
+                                editLog.notice("edit not started: could not get keyboard focus (wasActive=\(wasActive, privacy: .public))")
+                                return
+                            }
                             draft = title
                             isEditing = true
+                            let ms = Int(Date().timeIntervalSince(began) * 1000)
+                            editLog.notice("edit started after \(ms)ms (wasActive=\(wasActive, privacy: .public))")
                         }
                     }
                     .help("Click to edit")
@@ -253,17 +275,17 @@ private struct EditableTitle: View {
         }
     }
 
-    private func commit() {
+    private func commit(reason: String, restoreFocus: Bool) {
         guard isEditing else { return }
         isEditing = false
-        _ = onCommit(draft)
-        EditFocus.end()
+        let saved = onCommit(draft)
+        EditFocus.finish(reason: "\(reason), saved=\(saved)", restoreFocus: restoreFocus)
     }
 
-    private func cancel() {
+    private func cancel(reason: String, restoreFocus: Bool) {
         guard isEditing else { return }
         isEditing = false
-        EditFocus.end()
+        EditFocus.finish(reason: reason, restoreFocus: restoreFocus)
     }
 }
 
@@ -325,40 +347,60 @@ private extension NSApplication {
     }
 }
 
-/// Takes keyboard focus for an inline edit and gives it back afterwards.
+/// Takes keyboard focus for an inline edit and, when the user finishes
+/// deliberately, gives it back.
 ///
 /// The panel normally never activates Psst, so clicking it doesn't disturb the
 /// app the user is working in. Typing needs a real key window, so an edit
-/// activates Psst and remembers who had focus. When the edit ends and Psst is
-/// still active (Return, Esc, a click on blank space), that app gets focus
-/// back. If the edit ended because the user switched to another app, we leave
-/// their choice alone.
+/// activates Psst and remembers who had focus.
+///
+/// Focus goes back to that app only when the user ends the edit on purpose
+/// (Return, Esc, a click on blank space). If the edit ends for any other
+/// reason, such as the user switching apps or a focus glitch, their current
+/// app is left alone: bouncing focus around is worse than staying put.
 @MainActor
 private enum EditFocus {
     private static var previousApp: NSRunningApplication?
+    private(set) static var isEditing = false
 
-    /// Activates Psst and waits (up to half a second) until the panel is
-    /// really the key window. Returns false if that never happens, in which
-    /// case no edit starts.
+    /// Activates Psst and waits until the panel is the key window and has been
+    /// stable for about 100 ms (activation can briefly flap). Returns false if
+    /// that doesn't happen within a second, in which case no edit starts.
     static func begin() async -> Bool {
         guard let panel = NSApp.floatingPanel else { return false }
         let front = NSWorkspace.shared.frontmostApplication
-        if let front, front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
-            previousApp = front
-        }
-        NSApp.activate()
-        panel.makeKey()
-        for _ in 0..<20 {
-            if NSApp.isActive && panel.isKeyWindow { return true }
+        let previous = (front?.processIdentifier != ProcessInfo.processInfo.processIdentifier) ? front : nil
+
+        var stableChecks = 0
+        for _ in 0..<40 {
+            if NSApp.isActive && panel.isKeyWindow {
+                stableChecks += 1
+                if stableChecks >= 4 {
+                    if let previous { previousApp = previous }
+                    isEditing = true
+                    return true
+                }
+            } else {
+                stableChecks = 0
+                if !NSApp.isActive { NSApp.activate() }
+                panel.makeKey()
+            }
             try? await Task.sleep(for: .milliseconds(25))
         }
-        previousApp = nil
         return false
     }
 
-    static func end() {
-        defer { previousApp = nil }
-        guard NSApp.isActive, let previousApp, !previousApp.isTerminated else { return }
-        previousApp.activate()
+    static func finish(reason: String, restoreFocus: Bool) {
+        let target = previousApp
+        let wasActive = NSApp.isActive
+        isEditing = false
+        previousApp = nil
+        var restored = false
+        if restoreFocus, wasActive, let target, !target.isTerminated {
+            target.activate()
+            restored = true
+        }
+        editLog.notice("edit ended: \(reason, privacy: .public), restoredFocus=\(restored, privacy: .public)")
     }
 }
+

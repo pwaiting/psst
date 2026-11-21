@@ -1,0 +1,189 @@
+import Foundation
+import Observation
+
+public enum SnoozeError: Error, Equatable {
+    /// Snoozing needs a time in the future. There is no "snooze for nothing".
+    case timeNotInFuture
+}
+
+/// The app's single source of truth for items.
+///
+/// Every mutation is written to disk synchronously before the method returns.
+/// If a write fails, the in-memory change is kept, `lastSaveError` is set, and
+/// the next change retries. The data file is never touched on a failed write.
+@MainActor
+@Observable
+public final class ItemStore {
+    public private(set) var items: [PsstItem]
+    public private(set) var lastCarryoverDay: Date?
+    public private(set) var lastSaveError: Error?
+    public let loadOutcome: LoadOutcome
+
+    public var settings: NudgeSettings
+
+    @ObservationIgnored private let storage: ItemStorage
+    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let calendar: Calendar
+
+    public init(
+        storage: ItemStorage,
+        settings: NudgeSettings = NudgeSettings(),
+        calendar: Calendar = .current,
+        now: @escaping () -> Date = Date.init
+    ) throws {
+        let loaded = try storage.load()
+        self.storage = storage
+        self.settings = settings
+        self.calendar = calendar
+        self.now = now
+        self.items = loaded.document.items
+        self.lastCarryoverDay = loaded.document.lastCarryoverDay
+        self.loadOutcome = loaded.outcome
+    }
+
+    // MARK: - Reading
+
+    /// Active items that should be on screen now, most pressing first:
+    /// priority (urgent first), then oldest first. The first is the focus item.
+    public func visibleItems() -> [PsstItem] {
+        let current = now()
+        return items
+            .filter { $0.isActive && !$0.isSnoozed(at: current) }
+            .sorted {
+                if $0.priority != $1.priority { return $0.priority > $1.priority }
+                return $0.createdAt < $1.createdAt
+            }
+    }
+
+    /// Active items hidden until a snooze or "Later" time.
+    public func snoozedItems() -> [PsstItem] {
+        let current = now()
+        return items
+            .filter { $0.isActive && $0.isSnoozed(at: current) }
+            .sorted { ($0.snoozedUntil ?? .distantFuture) < ($1.snoozedUntil ?? .distantFuture) }
+    }
+
+    public func item(id: PsstItem.ID) -> PsstItem? {
+        items.first { $0.id == id }
+    }
+
+    // MARK: - Capture and changes
+
+    /// Captures a thought. Returns nil only if the text is empty or whitespace.
+    /// The text is otherwise stored exactly as typed.
+    @discardableResult
+    public func add(title: String, priority: Priority = .normal) -> PsstItem? {
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        let item = PsstItem(title: title, priority: priority, createdAt: now())
+        items.append(item)
+        persist()
+        return item
+    }
+
+    public func complete(_ id: PsstItem.ID) {
+        resolve(id, as: .done)
+    }
+
+    /// Drops an item. It stays in the data file with status `dropped`.
+    public func drop(_ id: PsstItem.ID) {
+        resolve(id, as: .dropped)
+    }
+
+    public func setPriority(_ id: PsstItem.ID, to priority: Priority) {
+        mutate(id) { item in
+            guard item.priority != priority else { return }
+            item.priority = priority
+            item.escalatedAt = nil
+            NudgeScheduler.acknowledge(&item)
+        }
+    }
+
+    /// The user has seen the nudge. The item waits for its next repeat.
+    public func acknowledge(_ id: PsstItem.ID) {
+        mutate(id) { NudgeScheduler.acknowledge(&$0) }
+    }
+
+    /// Hides the item until `time`, then nudges again. The time is required:
+    /// snoozing must be a decision.
+    public func snooze(_ id: PsstItem.ID, until time: Date) throws {
+        guard time > now() else { throw SnoozeError.timeNotInFuture }
+        mutate(id) { item in
+            item.snoozedUntil = time
+            NudgeScheduler.acknowledge(&item)
+        }
+    }
+
+    // MARK: - Nudges
+
+    /// When the app should next call `processDueNudges()`, or nil if nothing
+    /// will ever be due.
+    public func nextNudgeDate() -> Date? {
+        NudgeScheduler.nextDueDate(for: items, settings: settings)
+    }
+
+    /// Records and returns every nudge that is due. Call from a timer, on wake,
+    /// and on launch.
+    @discardableResult
+    public func processDueNudges() -> [Nudge] {
+        let nudges = NudgeScheduler.process(&items, now: now(), settings: settings)
+        if !nudges.isEmpty { persist() }
+        return nudges
+    }
+
+    // MARK: - Morning carryover
+
+    /// Yesterday's (or older) unfinished items, if today's carryover hasn't been
+    /// completed yet. Empty means there is nothing to show.
+    ///
+    /// Items snoozed into the future are left out. Items the user chose to Keep
+    /// come back again the next morning, so a stale list can't build up quietly.
+    public func pendingCarryover() -> [PsstItem] {
+        let current = now()
+        let today = calendar.startOfDay(for: current)
+        guard lastCarryoverDay != today else { return [] }
+        return items
+            .filter { $0.isActive && $0.createdAt < today && !$0.isSnoozed(at: current) }
+            .sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// "Later": hide the item until the chosen time.
+    public func carryoverLater(_ id: PsstItem.ID, until time: Date) throws {
+        try snooze(id, until: time)
+    }
+
+    /// Marks today's carryover as done, so it isn't shown again today.
+    public func completeCarryover() {
+        lastCarryoverDay = calendar.startOfDay(for: now())
+        persist()
+    }
+
+    // MARK: - Internals
+
+    private func resolve(_ id: PsstItem.ID, as status: PsstItem.Status) {
+        let time = now()
+        mutate(id) { item in
+            item.status = status
+            item.resolvedAt = time
+            item.snoozedUntil = nil
+            NudgeScheduler.acknowledge(&item)
+        }
+    }
+
+    private func mutate(_ id: PsstItem.ID, _ change: (inout PsstItem) -> Void) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        change(&items[index])
+        persist()
+    }
+
+    private func persist() {
+        let document = ItemDocument(items: items, lastCarryoverDay: lastCarryoverDay)
+        do {
+            try storage.save(document)
+            lastSaveError = nil
+        } catch {
+            lastSaveError = error
+        }
+    }
+}

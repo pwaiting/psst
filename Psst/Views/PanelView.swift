@@ -226,11 +226,15 @@ private struct EditableTitle: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        // A non-activating panel can't reliably hold the keyboard
-                        // while another app is active. Take focus for the edit.
-                        EditFocus.begin()
-                        draft = title
-                        isEditing = true
+                        // Show the field only once Psst really holds the keyboard.
+                        // Otherwise someone could start typing into a field that
+                        // isn't focused, and the keystrokes would go to whatever
+                        // app is behind the panel.
+                        Task { @MainActor in
+                            guard await EditFocus.begin() else { return }
+                            draft = title
+                            isEditing = true
+                        }
                     }
                     .help("Click to edit")
             }
@@ -333,13 +337,23 @@ private extension NSApplication {
 private enum EditFocus {
     private static var previousApp: NSRunningApplication?
 
-    static func begin() {
+    /// Activates Psst and waits (up to half a second) until the panel is
+    /// really the key window. Returns false if that never happens, in which
+    /// case no edit starts.
+    static func begin() async -> Bool {
+        guard let panel = NSApp.floatingPanel else { return false }
         let front = NSWorkspace.shared.frontmostApplication
         if let front, front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             previousApp = front
         }
         NSApp.activate()
-        NSApp.floatingPanel?.makeKey()
+        panel.makeKey()
+        for _ in 0..<20 {
+            if NSApp.isActive && panel.isKeyWindow { return true }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        previousApp = nil
+        return false
     }
 
     static func end() {

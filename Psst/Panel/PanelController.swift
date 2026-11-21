@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import SwiftUI
 import PsstCore
 
@@ -7,6 +8,7 @@ import PsstCore
 @MainActor
 final class PanelController {
     private let panel: FloatingPanel
+    private var appearanceObservation: NSKeyValueObservation?
     private static let edgeMargin: CGFloat = 20
 
     init(store: ItemStore) {
@@ -22,6 +24,13 @@ final class PanelController {
         panel.setFrameAutosaveName(FloatingPanel.frameAutosaveName)
         if !restored { moveToDefaultPosition() }
         keepOnScreen()
+
+        // Diagnostic: records which appearance the panel believes it has, so a
+        // wrong-looking panel can be compared with the system setting.
+        let appearanceLog = Logger(subsystem: "com.pwaiting.Psst", category: "appearance")
+        appearanceObservation = panel.observe(\.effectiveAppearance, options: [.initial, .new]) { panel, _ in
+            appearanceLog.notice("panel appearance: \(panel.effectiveAppearance.name.rawValue, privacy: .public)")
+        }
     }
 
     /// Shows the panel without taking focus from the current app.

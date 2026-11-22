@@ -173,6 +173,24 @@ public final class ItemStore {
         NudgeScheduler.nextDueDate(for: items, settings: settings, context: context)
     }
 
+    /// The store's notion of "now" (injected in tests).
+    public func currentDate() -> Date { now() }
+
+    /// Active items whose nudge is due now, whatever the user is doing. Read-only.
+    public func dueItems() -> [PsstItem] {
+        let current = now()
+        return items.filter {
+            guard let due = NudgeScheduler.nextDueDate(for: $0, settings: settings) else { return false }
+            return due <= current
+        }
+    }
+
+    /// Repairs repeat clocks after the system clock went backwards (see
+    /// `NudgeScheduler.repairClocks`) and saves if anything changed.
+    public func repairClocks() {
+        if NudgeScheduler.repairClocks(&items, now: now()) { persist() }
+    }
+
     /// Records and returns every nudge that is due. Call from a timer, on wake,
     /// and on launch.
     @discardableResult

@@ -1,35 +1,38 @@
 # Milestone 5: priority tiers live
 
-Status: **plan approved. Step 0 (spike) done and accepted; results below under
-"Step 0 results". Steps 1 to 7 (all of PsstCore) are done, one commit each, 195
-tests passing. Step 8 (app layer) is done in code and waits for hand-test
-checkpoint 1; step 9 onward waits for the user's report.** Nothing is pushed.
+Status: **plan approved. Steps 0 to 9 are done in code, one or more commits
+each; 211 PsstCore tests passing. Hand-test checkpoint 1 passed. Checkpoint 2
+(step 9's panel UI plus the checkpoint 1 fixes) is waiting for the user to run
+it. Steps 10, 12 and 13 come after their report.** Nothing is pushed.
 
 ## Resume here
 
-**Steps 8 and 9 are built; checkpoint 1 passed, the checkpoint 1 fixes are in
-(third revision below). Next = the user's hand-test checkpoint 2, then step 10
-only after they report back.** The original step 8 brief, for reference:
+**Next = the user runs hand-test checkpoint 2. Do not start step 10
+(notifications) until they report back, and do not claim the step 9 UI works
+until they confirm.** State at this note:
 
-- Steps 0 to 7 are done and committed (`git log` shows one commit per step).
-  PsstCore has 195 tests, all passing. The app target builds and is unchanged
-  from milestone 4: nothing in `Psst/` uses the new logic yet.
-- Step 8 builds, in `Psst/Alerts/`: `SystemIdleSource` (an `IdleSource` over
-  `CGEventSource.secondsSinceLastEventType` and `CGSessionCopyCurrentDictionary`,
-  lock key `CGSSessionScreenIsLocked`), `NudgeCoordinator` (one wall-clock timer
-  armed from `engine.nextWake()`; re-runs on launch, wake, unlock, clock and time
-  zone change, day change, every successful save to re-arm only, and a 60-second
-  heartbeat), `NudgeSound` (system sounds; Tink, Glass, Sosumi etc. all exist),
-  `PsstLog.alert`, `PanelController.nudge(...)` (slide in or front without
-  activating; the M4 capture slide-in stays as the silent confirmation) and the
-  DEBUG-only `defaults` override for both intervals and both idle thresholds
-  (build `PresencePolicy` from it). Wire the engine into `AppDelegate`; keep the
-  coordinator thin, since decisions live in PsstCore.
-- Then stop for the user's hand-test (checklist items 1 to 4 and 8 to 14, using
-  the debug override). Do not start step 9 until they report back.
+- Done and committed: steps 0 to 7 (PsstCore), step 8 (app layer: idle source,
+  coordinator, sound, `alert` log, panel `nudge`, DEBUG timing override), the
+  checkpoint 1 fixes (shared presence bands, 10 s coalescing window, visible
+  slide-in, late-tolerance override; see "third revision") and step 9 (Got it,
+  Snooze… menu and picker, Urgent without dismiss, flash, pulse, promoted label;
+  see "Step 9 as built"). `git log` shows them.
+- 211 PsstCore tests, all passing. The app builds.
+- Debug override (DEBUG builds, read at launch; see `CLAUDE.md`, "Build and
+  test"): `PsstDebugAlertInterval`, `PsstDebugUrgentInterval`,
+  `PsstDebugPresentThreshold`, `PsstDebugAwayThreshold`,
+  `PsstDebugLateTolerance`. The old per-tier idle keys are gone. The plan's
+  values: 60, 20, 20, 90, 10 seconds.
+- Unconfirmed until checkpoint 2: the slide-in is visibly a slide; the "Pick a
+  time…" popover takes mouse clicks on the non-activating panel; the flash and
+  pulse look right. An already-visible panel only fronts and flashes (no
+  motion), by decision pending the user's view.
+- After checkpoint 2: step 10 `NotificationService` and its bell-menu line, step
+  12 `LaunchAtLogin` and `lifecycle` logging, step 13 docs (README lines, final
+  CLAUDE.md pass, checklist run).
 - Rules that still apply: no synthetic input (including AppleScript and System
   Events), no item text in logs, never take keyboard focus from a nudge, don't
-  push, one commit per step, tests passing at each.
+  push, small focused commits, tests passing at each.
 
 ### Step 9 as built
 

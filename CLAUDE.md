@@ -178,7 +178,11 @@ lines), from another app and with Psst already active, Esc/Return/blank click,
 one edit at a time, and focus returning to the previous app when (and only
 when) Psst wasn't active at the start. Nothing is pushed.
 
-Next: milestone 4 (quick capture), pending the user's OK on the plan.
+Next: milestone 4 (quick capture). The plan is **approved** and written down in
+`docs/milestone-4.md` (decisions: hotkey ⌃⌥Space, dismissed text kept as a
+draft, panel behaviour after capture unchanged; plus hotkey-conflict message,
+"Quick Capture (draft saved)" menu label, and diagnostics cleanup). Not yet
+started: follow that document's "Order of work".
 
 Known minor issue: dragging the panel works only from its top strip, not from
 inside the card (low priority).
@@ -195,7 +199,8 @@ in `FloatingPanel.sendEvent`.
    including the inline-edit reliability work (commits 4bfbe01 to d73f0e4).
 4. Quick capture: global hotkey opens a small input box, Enter saves, optional
    priority pick (default Normal). Then remove the temporary "Add Test Item"
-   menu (PsstApp.swift, AppDelegate.addTestItem).
+   menu (PsstApp.swift, AppDelegate.addTestItem). Approved plan:
+   `docs/milestone-4.md`.
 5. Priority tiers live: notifications, sounds, repeats, escalation, Urgent
    Done/Snooze flow.
 6. Morning carryover UI.

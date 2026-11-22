@@ -47,29 +47,79 @@ final class PanelController {
         panel.makeKeyAndOrderFront(nil)
     }
 
-    /// Slides the panel in from the right screen edge if it is hidden. If it is
-    /// already visible, it just comes to the front. Doesn't take focus.
+    /// How long the slide-in (or the Reduce Motion fade) takes.
+    private static let slideDuration: TimeInterval = 0.25
+    /// True from the start of a slide to its end, so a second nudge arriving
+    /// mid-slide just fronts the panel and nothing repositions it.
+    private var isSliding = false
+
+    /// Brings the panel on screen without taking focus.
+    /// - Hidden: slides in from the nearest screen edge (about 250 ms). With
+    ///   Reduce Motion on, or when another display sits where it would slide
+    ///   across, it fades in at its place instead.
+    /// - Already visible: just comes to the front (there is nothing to slide).
     func slideIn() {
+        guard !isSliding else {
+            panel.orderFrontRegardless()
+            return
+        }
         guard !panel.isVisible else {
             show()
             return
         }
         keepOnScreen()
         let target = panel.frame
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-              let screen = panel.screen ?? NSScreen.main else {
+        let screen = NSScreen.screens.first { $0.frame.intersects(target) } ?? NSScreen.main
+        guard let screen else {
             panel.orderFrontRegardless()
             return
         }
 
+        let fromRight = target.midX >= screen.frame.midX
+        let neighbourInTheWay = NSScreen.screens.contains { other in
+            guard other != screen else { return false }
+            return fromRight
+                ? other.frame.minX >= screen.frame.maxX - 1
+                : other.frame.maxX <= screen.frame.minX + 1
+        }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        isSliding = true
+        let how = reduceMotion || neighbourInTheWay ? "fade" : (fromRight ? "slide from right" : "slide from left")
+        PsstLog.alert.notice("panel entering: \(how, privacy: .public)")
+
+        if reduceMotion || neighbourInTheWay {
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = Self.slideDuration
+                panel.animator().alphaValue = 1
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.panel.alphaValue = 1
+                    self?.isSliding = false
+                }
+            }
+            return
+        }
+
         var start = target
-        start.origin.x = screen.visibleFrame.maxX
+        start.origin.x = fromRight ? screen.frame.maxX : screen.frame.minX - target.width
+        panel.allowsOffscreenFrame = true
+        panel.alphaValue = 1
         panel.setFrame(start, display: false)
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.35
+            context.duration = Self.slideDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().setFrame(target, display: true)
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.panel.allowsOffscreenFrame = false
+                // Whatever happened mid-slide, end exactly where it belongs.
+                if self.panel.frame != target { self.panel.setFrame(target, display: true) }
+                self.isSliding = false
+            }
         }
     }
 
@@ -100,6 +150,8 @@ final class PanelController {
     /// If the saved position is no longer on any screen (a monitor was
     /// unplugged, or the panel was dragged away), put it back in view.
     private func keepOnScreen() {
+        // Mid-slide the frame is deliberately partly off screen.
+        guard !isSliding else { return }
         let minimumVisible: CGFloat = 80
         let onScreen = NSScreen.screens.contains { screen in
             let overlap = screen.visibleFrame.intersection(panel.frame)

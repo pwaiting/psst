@@ -34,6 +34,16 @@ final class FloatingPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
+    /// True only while the slide-in is running. A titled window is pulled back
+    /// onto the screen whenever it is ordered front or resized, which would put
+    /// the slide's off-screen starting frame straight back in view and make the
+    /// panel appear instead of slide. Allowed only for the slide.
+    var allowsOffscreenFrame = false
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        allowsOffscreenFrame ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
+
     /// Diagnostic: records every left click that reaches the panel, before any
     /// view sees it. If a click is missing here, it never got to Psst; if it is
     /// here but no "edit attempt" follows, the view didn't act on it.

@@ -30,38 +30,34 @@ public enum PresenceTreatment: Equatable, Sendable {
     case hold
 }
 
-/// The two presence thresholds. Boundaries belong to the lower band, so exactly
-/// the threshold is still "present" (or still "within reach").
+/// The two presence thresholds, the same for Alert and Urgent. Boundaries belong
+/// to the lower band, so exactly a threshold is still in the band below it.
 ///
-/// - Alert: held when locked or idle over `alertIdleThreshold`.
-/// - Urgent: idle up to `alertIdleThreshold` is delivered and counted; over it
-///   and up to `urgentIdleThreshold` it is delivered with sound but not counted;
-///   held only when locked or idle over `urgentIdleThreshold`.
+/// - Idle up to `presentThreshold` (5 min): delivered and counted.
+/// - Over it, up to `awayThreshold` (30 min): delivered with sound, but not
+///   counted as ignored (the user is probably within reach but not looking).
+/// - Locked, or idle over `awayThreshold`: held, and delivered once on return.
+///
+/// Normal items never nudge, so they are never held.
 public struct PresencePolicy: Equatable, Sendable {
-    public var alertIdleThreshold: TimeInterval
-    public var urgentIdleThreshold: TimeInterval
+    public var presentThreshold: TimeInterval
+    public var awayThreshold: TimeInterval
 
-    public init(alertIdleThreshold: TimeInterval = 5 * 60, urgentIdleThreshold: TimeInterval = 30 * 60) {
-        self.alertIdleThreshold = alertIdleThreshold
-        self.urgentIdleThreshold = urgentIdleThreshold
+    public init(presentThreshold: TimeInterval = 5 * 60, awayThreshold: TimeInterval = 30 * 60) {
+        self.presentThreshold = presentThreshold
+        self.awayThreshold = awayThreshold
     }
 
     /// The shipped values (5 and 30 minutes).
     public static let standard = PresencePolicy()
 
     public func treatment(for priority: Priority, sample: PresenceSample?) -> PresenceTreatment {
+        guard priority != .normal else { return .deliver }
         guard let sample, sample.idleSeconds.isFinite else { return .deliver }
-        if sample.screenLocked { return priority == .normal ? .deliver : .hold }
+        if sample.screenLocked { return .hold }
         let idle = max(sample.idleSeconds, 0)
-        switch priority {
-        case .normal:
-            return .deliver
-        case .alert:
-            return idle <= alertIdleThreshold ? .deliver : .hold
-        case .urgent:
-            if idle <= alertIdleThreshold { return .deliver }
-            return idle <= urgentIdleThreshold ? .deliverUncounted : .hold
-        }
+        if idle <= presentThreshold { return .deliver }
+        return idle <= awayThreshold ? .deliverUncounted : .hold
     }
 }
 
@@ -121,7 +117,10 @@ public final class NudgeEngine {
     public func run() -> NudgeRun {
         store.repairClocks()
 
-        let due = store.dueItems()
+        // A pass also takes anything due within the coalescing window, so items
+        // that come due a second or two apart share one pass and one sound.
+        let window = store.settings.coalescingWindow
+        let due = store.dueItems(within: window)
         let dueIDs = Set(due.map(\.id))
         guard !due.isEmpty else {
             heldIDs.removeAll()
@@ -146,7 +145,8 @@ public final class NudgeEngine {
         let forgiving = heldIDs.intersection(dueIDs).subtracting(stillHeld)
 
         let nudges = store.processDueNudges(
-            NudgeContext(deferring: deferring, uncounting: uncounting, forgiving: forgiving))
+            NudgeContext(
+                deferring: deferring, uncounting: uncounting, forgiving: forgiving, lookahead: window))
         heldIDs = stillHeld
         return NudgeRun(
             nudges: nudges,

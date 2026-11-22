@@ -62,9 +62,10 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
   Alert stays Urgent. "Got it" (Alert only) quiets the current nudge but does
   NOT reset the ignore count; only Done, Snooze or a priority change do. A nudge
   more than 2 minutes late, or held while the user was away, is delivered once
-  and counts as nothing. Presence: Alert is held when locked or idle over 5 min;
-  Urgent is delivered with sound but uncounted at 5 to 30 min idle and held
-  only when locked or over 30 min. Focus can't be read without an entitlement a
+  and counts as nothing. Presence, the same for Alert and Urgent: idle up to 5 min is
+  delivered and counted; 5 to 30 min is delivered with sound but uncounted;
+  locked or idle over 30 min is held and delivered once on return. Items due
+  within 10 s of each other share one pass and one sound (loudest wins). Focus can't be read without an entitlement a
   free build can't have, so Alerts ignore Focus.
 - **Morning carryover.** Keep (re-offered each morning), Drop, Later (= snooze
   to a chosen time).
@@ -250,7 +251,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (195 at the time of writing):
+Run the model tests (203 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -273,9 +274,10 @@ optional):
 defaults write com.pwaiting.Psst PsstDebugAlertInterval -float 60
 ```
 
-Other keys: `PsstDebugUrgentInterval`, `PsstDebugAlertIdleThreshold`,
-`PsstDebugUrgentIdleThreshold`. Clear one with `defaults delete com.pwaiting.Psst
-<key>`. Launch logs one `alert` line saying whether an override is in effect.
+Other keys: `PsstDebugUrgentInterval`, `PsstDebugPresentThreshold` (idle counted up
+to this), `PsstDebugAwayThreshold` (delivered uncounted up to this, held over
+it) and `PsstDebugLateTolerance`. Clear one with `defaults delete
+com.pwaiting.Psst <key>`. Launch logs one `alert` line saying whether an override is in effect.
 
 Logs must not contain item text (or draft text): log lengths and priorities
 only. The temporary item-text excerpts in the `edit` log were removed in

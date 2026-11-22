@@ -49,6 +49,28 @@ reference:
 - Not logged (the plan listed it): per-nudge "seconds late". `Nudge` doesn't carry
   it; the coordinator logs `wasLate`, and "timer fired Ns late" for timer lag.
 
+## What changed in the third revision (after hand-test checkpoint 1)
+
+Checkpoint 1 passed (12 tests, checked against the `alert` log). Then:
+
+- **One set of presence bands for both tiers** (supersedes the two-threshold
+  wording below wherever it differs): idle up to 5 minutes is delivered and
+  counted; 5 to 30 minutes is delivered with sound but not counted; locked or
+  idle over 30 minutes is held. An Alert used to be held at 5 minutes. Policy
+  fields are now `presentThreshold` and `awayThreshold`.
+- **Coalescing window (bug fix).** Items due a second apart produced two passes
+  and two sounds (Alert 30 and Urgent 10 minute repeats line up every half
+  hour). A pass now also takes anything due within the next 10 seconds
+  (`NudgeSettings.coalescingWindow`, passed as `NudgeContext.lookahead`): one
+  pass, one sound, loudest wins. Items pulled in early repeat one interval from
+  then.
+- **Slide-in made visible.** `FloatingPanel` no longer lets AppKit pull the
+  off-screen start frame back on screen (`constrainFrameRect`), the slide takes
+  about 250 ms from the nearest screen edge, and Reduce Motion (or a neighbouring
+  display in the way) gives a fade. An already-visible panel just comes forward.
+- **Debug override** also scales `lateTolerance` (`PsstDebugLateTolerance`) and the
+  idle keys are now `PsstDebugPresentThreshold` / `PsstDebugAwayThreshold`.
+
 ## What changed in the second revision
 
 - **Two presence thresholds.** Alert is held when locked or idle over 5 minutes.
@@ -123,12 +145,10 @@ running.
 8. **Presence rule, two thresholds** (HID idle from
    `CGEventSource.secondsSinceLastEventType`, no permission needed). A nudge
    counts as ignored only if the user was reachable.
-   - **Alert:** held (no sound, not counted) when the screen is locked or idle
-     is over 5 minutes; shown on return per the late-nudge rule.
-   - **Urgent:** idle 0 to 5 minutes: delivered and counted. Idle 5 to 30
-     minutes: delivered **with sound** but **not counted** as ignored. Held (no
-     sound, not counted, shown on return) only when locked or idle over 30
-     minutes.
+   - **Both tiers (third revision):** idle 0 to 5 minutes: delivered and counted.
+     Idle 5 to 30 minutes: delivered **with sound** but **not counted** as
+     ignored. Held (no sound, not counted, shown on return) only when locked or
+     idle over 30 minutes.
    - Both thresholds are `PsstCore` constants; tests use an injectable idle
      source.
 9. **Launch at login** via `SMAppService`, on by default, with a toggle in the
@@ -352,10 +372,10 @@ from outside:
 - **`IdleSource`** (protocol): returns a `PresenceSample` (`screenLocked`,
   `idleSeconds`). The app's real implementation uses `CGEventSource` and
   `CGSession`; tests script it. `PresencePolicy` has two `PsstCore` constants,
-  `alertIdleThreshold` (300 s) and `urgentIdleThreshold` (1800 s), and one pure
-  function mapping a sample and a priority to a treatment:
-  - Alert: `.deliver` if not locked and idle is at most 300 s; otherwise `.hold`.
-  - Urgent: `.deliver` if not locked and idle is at most 300 s;
+  `presentThreshold` (300 s) and `awayThreshold` (1800 s), and one pure function
+  mapping a sample and a priority to a treatment. Alert and Urgent get the same
+  one (third revision):
+  - `.deliver` if not locked and idle is at most 300 s;
     `.deliverUncounted` if not locked and idle is over 300 s and at most 1800 s;
     otherwise `.hold` (locked, or idle over 1800 s).
   - Boundaries belong to the lower band: exactly 300 s and exactly 1800 s.
@@ -694,9 +714,9 @@ Each step builds, passes tests and is its own commit. Nothing is pushed.
 ## Hand-test checklist
 
 For the user, after steps 8 and 9 and again at the end. Use the debug override so
-a repeat takes seconds. The plan assumes Alert 60 s, Urgent 20 s, Alert idle
-threshold 20 s and Urgent idle threshold 90 s. The override command will be
-given when it exists.
+a repeat takes seconds. The plan assumes Alert 60 s, Urgent 20 s, present
+threshold 20 s, away threshold 90 s and late tolerance 10 s (commands in
+`CLAUDE.md`, "Build and test").
 
 1. **Alert nudge.** Capture an Alert, hide the panel. Capture itself slides the
    panel in silently. After one interval it slides in again with a soft chime.
@@ -728,12 +748,12 @@ given when it exists.
    (Control-Command-Q) and leave it for several intervals: no sound, nothing
    from Psst. Unlock: **one** nudge per item arrives within about 10 seconds and
    neither ignore count has moved (nothing is promoted or loud).
-10. **The two idle bands.** Keep touching the mouse or keyboard: Alert and Urgent
-    nudges play normally and count. Stop for longer than the Alert threshold but
-    shorter than the Urgent one: the **Alert holds** (nothing), the **Urgent
-    still plays its sound** but doesn't count (watch it never escalate while you
-    sit idle in this band). Stay idle past the Urgent threshold: the Urgent
-    holds too. Touch the mouse: one nudge per held item arrives, uncounted.
+10. **The idle bands.** Keep touching the mouse or keyboard: Alert and Urgent
+    nudges play normally and count. Stop for longer than the present threshold but
+    shorter than the away one: **both still play their sound** but don't count
+    (watch nothing promote or escalate while you sit idle in this band). Stay
+    idle past the away threshold: both hold. Touch the mouse: one nudge per held
+    item arrives, uncounted.
 11. **Relaunch.** Quit from the bell menu, wait past a due time, relaunch: one
     nudge for the overdue item, no burst. Repeat with several Alert and Urgent
     items overdue: one sound total, all shown in the panel.

@@ -176,9 +176,10 @@ public final class ItemStore {
     /// The store's notion of "now" (injected in tests).
     public func currentDate() -> Date { now() }
 
-    /// Active items whose nudge is due now, whatever the user is doing. Read-only.
-    public func dueItems() -> [PsstItem] {
-        let current = now()
+    /// Active items whose nudge is due now (or within `lookahead` seconds),
+    /// whatever the user is doing. Read-only.
+    public func dueItems(within lookahead: TimeInterval = 0) -> [PsstItem] {
+        let current = now().addingTimeInterval(max(lookahead, 0))
         return items.filter {
             guard let due = NudgeScheduler.nextDueDate(for: $0, settings: settings) else { return false }
             return due <= current

@@ -4,15 +4,21 @@ import PsstCore
 /// The nudge timings the app runs with.
 ///
 /// In a release build these are always the shipped values (30 min Alert, 10 min
-/// Urgent, 5 and 30 minute idle thresholds). In a DEBUG build they can be
-/// shortened with `defaults` so the hand-test takes seconds, not hours. Settings
-/// replaces this in milestone 7.
+/// Urgent, idle bands at 5 and 30 minutes, 120 s late tolerance). In a DEBUG
+/// build they can be shortened with `defaults` so the hand-test takes seconds,
+/// not hours. Settings replaces this in milestone 7.
 ///
 /// Keys (domain `com.pwaiting.Psst`, all in seconds, all optional):
 /// - `PsstDebugAlertInterval`
 /// - `PsstDebugUrgentInterval`
-/// - `PsstDebugAlertIdleThreshold`
-/// - `PsstDebugUrgentIdleThreshold`
+/// - `PsstDebugPresentThreshold`: idle up to this is counted (shipped 300)
+/// - `PsstDebugAwayThreshold`: idle up to this is delivered uncounted, over it
+///   is held (shipped 1800). The same two bands apply to Alert and Urgent.
+/// - `PsstDebugLateTolerance`: a nudge later than this is "late" (shipped 120)
+///
+/// The old per-tier keys `PsstDebugAlertIdleThreshold` and
+/// `PsstDebugUrgentIdleThreshold` are gone; if still set they are only noted in
+/// the log.
 ///
 /// Read once at launch, so relaunch Psst after changing them. Anything that is
 /// not a positive, finite number is ignored (and logged).
@@ -21,13 +27,6 @@ struct NudgeTimings {
     var presence = PresencePolicy.standard
     /// Human-readable list of what was overridden; empty when nothing was.
     var overrides: [String] = []
-
-    static let debugKeys = [
-        "PsstDebugAlertInterval",
-        "PsstDebugUrgentInterval",
-        "PsstDebugAlertIdleThreshold",
-        "PsstDebugUrgentIdleThreshold",
-    ]
 
     static func load() -> NudgeTimings {
         var timings = NudgeTimings()
@@ -52,22 +51,30 @@ struct NudgeTimings {
             timings.settings.urgentInterval = value
             timings.overrides.append("urgentInterval=\(value)s")
         }
-        if let value = seconds("PsstDebugAlertIdleThreshold") {
-            timings.presence.alertIdleThreshold = value
-            timings.overrides.append("alertIdleThreshold=\(value)s")
+        if let value = seconds("PsstDebugPresentThreshold") {
+            timings.presence.presentThreshold = value
+            timings.overrides.append("presentThreshold=\(value)s")
         }
-        if let value = seconds("PsstDebugUrgentIdleThreshold") {
-            timings.presence.urgentIdleThreshold = value
-            timings.overrides.append("urgentIdleThreshold=\(value)s")
+        if let value = seconds("PsstDebugAwayThreshold") {
+            timings.presence.awayThreshold = value
+            timings.overrides.append("awayThreshold=\(value)s")
         }
-        if timings.presence.urgentIdleThreshold < timings.presence.alertIdleThreshold {
-            // The Urgent band would be empty or inverted. Say so rather than guess.
-            PsstLog.alert.notice("debug override: urgent idle threshold is below the alert one; the uncounted band will never apply")
+        if let value = seconds("PsstDebugLateTolerance") {
+            timings.settings.lateTolerance = value
+            timings.overrides.append("lateTolerance=\(value)s")
+        }
+        if timings.presence.awayThreshold < timings.presence.presentThreshold {
+            // The middle band would be empty or inverted. Say so rather than guess.
+            PsstLog.alert.notice("debug override: away threshold is below the present one; the uncounted band will never apply")
+        }
+        for old in ["PsstDebugAlertIdleThreshold", "PsstDebugUrgentIdleThreshold"]
+        where defaults.object(forKey: old) != nil {
+            PsstLog.alert.notice("old debug key \(old, privacy: .public) is ignored; use PsstDebugPresentThreshold and PsstDebugAwayThreshold, and delete it")
         }
         #endif
 
         if timings.overrides.isEmpty {
-            PsstLog.alert.notice("nudge timings: shipped defaults (alert \(timings.settings.alertInterval, privacy: .public)s, urgent \(timings.settings.urgentInterval, privacy: .public)s, idle thresholds \(timings.presence.alertIdleThreshold, privacy: .public)s and \(timings.presence.urgentIdleThreshold, privacy: .public)s)")
+            PsstLog.alert.notice("nudge timings: shipped defaults (alert \(timings.settings.alertInterval, privacy: .public)s, urgent \(timings.settings.urgentInterval, privacy: .public)s, idle bands \(timings.presence.presentThreshold, privacy: .public)s and \(timings.presence.awayThreshold, privacy: .public)s, late tolerance \(timings.settings.lateTolerance, privacy: .public)s)")
         } else {
             PsstLog.alert.notice("DEBUG TIMING OVERRIDE IN EFFECT: \(timings.overrides.joined(separator: ", "), privacy: .public)")
         }

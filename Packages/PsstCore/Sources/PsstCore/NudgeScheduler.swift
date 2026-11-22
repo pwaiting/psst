@@ -13,17 +13,24 @@ public struct NudgeSettings: Codable, Equatable, Sendable {
     /// Mac was asleep, Psst wasn't running, or it was held. A late nudge is
     /// delivered once but never counts the previous nudge as ignored.
     public var lateTolerance: TimeInterval
+    /// A pass also delivers anything due within this many seconds, so items that
+    /// come due close together (Alert 30 min and Urgent 10 min line up every
+    /// half hour) get one slide-in and one sound, not two a second apart. The
+    /// early ones are nudged slightly ahead of schedule and repeat from then.
+    public var coalescingWindow: TimeInterval
 
     public init(
         alertInterval: TimeInterval = 30 * 60,
         urgentInterval: TimeInterval = 10 * 60,
         escalationThreshold: Int = 3,
-        lateTolerance: TimeInterval = 120
+        lateTolerance: TimeInterval = 120,
+        coalescingWindow: TimeInterval = 10
     ) {
         self.alertInterval = alertInterval
         self.urgentInterval = urgentInterval
         self.escalationThreshold = escalationThreshold
         self.lateTolerance = lateTolerance
+        self.coalescingWindow = coalescingWindow
     }
 
     func interval(for priority: Priority) -> TimeInterval? {
@@ -61,15 +68,21 @@ public struct NudgeContext: Equatable, Sendable {
     /// Items that were held earlier. Their nudge, now that it is delivered, must
     /// not count anything as ignored, however briefly they were held.
     public var forgiving: Set<PsstItem.ID>
+    /// Items due within this many seconds after "now" are processed in this
+    /// pass too (see `NudgeSettings.coalescingWindow`). Zero means only items
+    /// already due.
+    public var lookahead: TimeInterval
 
     public init(
         deferring: Set<Priority> = [],
         uncounting: Set<Priority> = [],
-        forgiving: Set<PsstItem.ID> = []
+        forgiving: Set<PsstItem.ID> = [],
+        lookahead: TimeInterval = 0
     ) {
         self.deferring = deferring
         self.uncounting = uncounting
         self.forgiving = forgiving
+        self.lookahead = max(lookahead, 0)
     }
 
     /// Nobody is holding anything back: every nudge is delivered and counted.
@@ -154,7 +167,7 @@ public enum NudgeScheduler {
         context: NudgeContext = .none
     ) -> Nudge? {
         guard let due = nextDueDate(for: item, settings: settings, context: context),
-              due <= now else {
+              due <= now.addingTimeInterval(context.lookahead) else {
             return nil
         }
 

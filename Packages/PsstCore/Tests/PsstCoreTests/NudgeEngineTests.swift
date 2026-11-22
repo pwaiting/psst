@@ -19,26 +19,35 @@ final class FakeIdleSource: IdleSource {
     }
 
     @Test func theShippedThresholdsAreFiveAndThirtyMinutes() {
-        #expect(PresencePolicy.standard.alertIdleThreshold == 300)
-        #expect(PresencePolicy.standard.urgentIdleThreshold == 1800)
+        #expect(PresencePolicy.standard.presentThreshold == 300)
+        #expect(PresencePolicy.standard.awayThreshold == 1800)
     }
 
-    @Test func alertBands() {
-        #expect(treat(.alert, idle: 0) == .deliver)
-        #expect(treat(.alert, idle: 300) == .deliver, "exactly the threshold is still present")
-        #expect(treat(.alert, idle: 301) == .hold)
-        #expect(treat(.alert, idle: 5_000) == .hold)
-        #expect(treat(.alert, idle: 0, locked: true) == .hold)
+    @Test(arguments: [Priority.alert, Priority.urgent])
+    func bothTiersShareTheSameThreeBands(priority: Priority) {
+        #expect(treat(priority, idle: 0) == .deliver)
+        #expect(treat(priority, idle: 299) == .deliver)
+        #expect(treat(priority, idle: 300) == .deliver, "lower boundary belongs to the lower band")
+        #expect(treat(priority, idle: 301) == .deliverUncounted)
+        #expect(treat(priority, idle: 900) == .deliverUncounted)
+        #expect(treat(priority, idle: 1800) == .deliverUncounted, "upper boundary belongs to the middle band")
+        #expect(treat(priority, idle: 1801) == .hold)
+        #expect(treat(priority, idle: 50_000) == .hold)
     }
 
-    @Test func urgentBands() {
-        #expect(treat(.urgent, idle: 0) == .deliver)
-        #expect(treat(.urgent, idle: 300) == .deliver, "lower boundary belongs to the lower band")
-        #expect(treat(.urgent, idle: 301) == .deliverUncounted)
-        #expect(treat(.urgent, idle: 1800) == .deliverUncounted, "upper boundary belongs to the middle band")
-        #expect(treat(.urgent, idle: 1801) == .hold)
-        #expect(treat(.urgent, idle: 0, locked: true) == .hold)
-        #expect(treat(.urgent, idle: 1000, locked: true) == .hold)
+    @Test(arguments: [Priority.alert, Priority.urgent])
+    func lockedIsHeldAtAnyIdleTime(priority: Priority) {
+        #expect(treat(priority, idle: 0, locked: true) == .hold)
+        #expect(treat(priority, idle: 1000, locked: true) == .hold)
+        #expect(treat(priority, idle: 5000, locked: true) == .hold)
+    }
+
+    @Test func alertAndUrgentAlwaysGetTheSameTreatment() {
+        for idle in [0.0, 300, 301, 1800, 1801] {
+            for locked in [false, true] {
+                #expect(treat(.alert, idle: idle, locked: locked) == treat(.urgent, idle: idle, locked: locked))
+            }
+        }
     }
 
     @Test func anUnreadableSampleCountsAsPresent() {
@@ -49,16 +58,17 @@ final class FakeIdleSource: IdleSource {
         #expect(treat(.alert, idle: -5) == .deliver, "a negative reading is treated as zero")
     }
 
-    @Test func customThresholdsAreHonoured() {
-        let quick = PresencePolicy(alertIdleThreshold: 20, urgentIdleThreshold: 90)
+    @Test func customThresholdsAreHonouredForBothTiers() {
+        let quick = PresencePolicy(presentThreshold: 20, awayThreshold: 90)
         func t(_ p: Priority, _ idle: TimeInterval) -> PresenceTreatment {
             quick.treatment(for: p, sample: PresenceSample(screenLocked: false, idleSeconds: idle))
         }
-        #expect(t(.alert, 20) == .deliver)
-        #expect(t(.alert, 21) == .hold)
-        #expect(t(.urgent, 21) == .deliverUncounted)
-        #expect(t(.urgent, 90) == .deliverUncounted)
-        #expect(t(.urgent, 91) == .hold)
+        for p in [Priority.alert, .urgent] {
+            #expect(t(p, 20) == .deliver)
+            #expect(t(p, 21) == .deliverUncounted)
+            #expect(t(p, 90) == .deliverUncounted)
+            #expect(t(p, 91) == .hold)
+        }
     }
 }
 
@@ -108,21 +118,37 @@ final class FakeIdleSource: IdleSource {
         return (store, id, engine.run())
     }
 
-    // MARK: - The Alert band
+    // MARK: - The bands (the same for both tiers)
 
-    @Test func alertIsDeliveredAndCountedWhilePresent() throws {
+    @Test(arguments: [Priority.alert, Priority.urgent])
+    func deliveredAndCountedUpToFiveMinutesIdle(priority: Priority) throws {
         for seconds in [0.0, 300] {
-            let r = try secondNudge(.alert, idle: seconds)
+            let r = try secondNudge(priority, idle: seconds)
             #expect(r.run.nudges.count == 1, "idle \(seconds)")
             #expect(r.run.nudges.first?.uncounted == false)
             #expect(r.store.item(id: r.id)?.ignoredNudges == 1, "idle \(seconds)")
-            #expect(r.run.plan.sound == .alert)
+            #expect(r.run.plan.sound == (priority == .alert ? .alert : .urgent))
         }
     }
 
-    @Test func alertIsHeldWhenIdleOverFiveMinutesOrLocked() throws {
-        for (seconds, locked) in [(301.0, false), (5_000, false), (0, true)] {
-            let r = try secondNudge(.alert, idle: seconds, locked: locked)
+    @Test(arguments: [Priority.alert, Priority.urgent])
+    func idleFiveToThirtyMinutesIsDeliveredWithSoundButNotCounted(priority: Priority) throws {
+        for seconds in [301.0, 900, 1800] {
+            let r = try secondNudge(priority, idle: seconds)
+            #expect(r.run.nudges.count == 1, "idle \(seconds)")
+            #expect(r.run.nudges.first?.uncounted == true)
+            #expect(r.run.nudges.first?.wasLate == false, "uncounted for presence, not lateness")
+            #expect(r.run.plan.sound == (priority == .alert ? .alert : .urgent), "with sound")
+            #expect(r.run.plan.showPanel)
+            #expect(r.store.item(id: r.id)?.ignoredNudges == 0, "nothing promoted or escalated by it")
+            #expect(r.run.held.isEmpty)
+        }
+    }
+
+    @Test(arguments: [Priority.alert, Priority.urgent])
+    func heldOnlyWhenLockedOrIdleOverThirtyMinutes(priority: Priority) throws {
+        for (seconds, locked) in [(1801.0, false), (10_000, false), (0, true), (1000, true)] {
+            let r = try secondNudge(priority, idle: seconds, locked: locked)
             #expect(r.run.nudges.isEmpty, "idle \(seconds) locked \(locked)")
             #expect(r.run.plan == .nothing)
             #expect(r.run.held == [r.id])
@@ -130,38 +156,11 @@ final class FakeIdleSource: IdleSource {
         }
     }
 
-    // MARK: - The Urgent bands
-
-    @Test func urgentIsDeliveredAndCountedUpToFiveMinutesIdle() throws {
-        for seconds in [0.0, 300] {
-            let r = try secondNudge(.urgent, idle: seconds)
-            #expect(r.run.nudges.count == 1, "idle \(seconds)")
-            #expect(r.run.nudges.first?.uncounted == false)
-            #expect(r.store.item(id: r.id)?.ignoredNudges == 1, "idle \(seconds)")
-            #expect(r.run.plan.sound == .urgent)
-        }
-    }
-
-    @Test func urgentIdleFiveToThirtyMinutesIsDeliveredWithSoundButNotCounted() throws {
-        for seconds in [301.0, 900, 1800] {
-            let r = try secondNudge(.urgent, idle: seconds)
-            #expect(r.run.nudges.count == 1, "idle \(seconds)")
-            #expect(r.run.nudges.first?.uncounted == true)
-            #expect(r.run.nudges.first?.wasLate == false, "uncounted for presence, not lateness")
-            #expect(r.run.plan.sound == .urgent, "with sound")
-            #expect(r.run.plan.showPanel)
-            #expect(r.store.item(id: r.id)?.ignoredNudges == 0, "nothing promoted or escalated by it")
-            #expect(r.run.held.isEmpty)
-        }
-    }
-
-    @Test func urgentIsHeldOnlyWhenLockedOrIdleOverThirtyMinutes() throws {
-        for (seconds, locked) in [(1801.0, false), (10_000, false), (0, true), (1000, true)] {
-            let r = try secondNudge(.urgent, idle: seconds, locked: locked)
-            #expect(r.run.nudges.isEmpty, "idle \(seconds) locked \(locked)")
-            #expect(r.run.plan == .nothing)
-            #expect(r.run.held == [r.id])
-        }
+    @Test func anAlertIdleTenMinutesIsNoLongerHeld() throws {
+        // Before the bands were unified an Alert was held after five minutes.
+        let r = try secondNudge(.alert, idle: 600)
+        #expect(r.run.nudges.count == 1)
+        #expect(r.run.held.isEmpty)
     }
 
     @Test func anEscalatedUrgentDeliveredUncountedStillPlaysTheEscalatedSound() throws {
@@ -182,7 +181,7 @@ final class FakeIdleSource: IdleSource {
         #expect(store.item(id: item.id)?.ignoredNudges == 3, "stays at 3, doesn't grow")
     }
 
-    @Test func inOnePassTheAlertIsHeldAndTheUrgentIsDeliveredWithOneSound() throws {
+    @Test func inOnePassBothTiersShareTheBandAndOneSound() throws {
         let (store, engine) = try make()
         let alert = try #require(store.add(title: "a", priority: .alert))
         let urgent = try #require(store.add(title: "u", priority: .urgent))
@@ -190,14 +189,32 @@ final class FakeIdleSource: IdleSource {
         setIdle(0)
         _ = engine.run()  // both get their first nudge
         advance(minutes: 30)
-        let alertBefore = store.item(id: alert.id)
 
-        setIdle(600)  // ten idle minutes: past the Alert limit, inside the Urgent one
+        setIdle(600)  // ten idle minutes: both delivered, neither counted
         let run = engine.run()
-        #expect(run.nudges.map(\.itemID) == [urgent.id])
-        #expect(run.plan.sound == .urgent)
-        #expect(run.held == [alert.id])
-        #expect(store.item(id: alert.id) == alertBefore, "the held Alert is untouched")
+        #expect(Set(run.nudges.map(\.itemID)) == [alert.id, urgent.id])
+        #expect(run.nudges.allSatisfy { $0.uncounted })
+        #expect(run.plan.sound == .urgent, "one sound, the louder")
+        #expect(run.held.isEmpty)
+        #expect(store.item(id: alert.id)?.ignoredNudges == 0)
+    }
+
+    @Test func inOnePassBothTiersAreHeldTogether() throws {
+        let (store, engine) = try make()
+        let alert = try #require(store.add(title: "a", priority: .alert))
+        let urgent = try #require(store.add(title: "u", priority: .urgent))
+        advance(minutes: 30)
+        setIdle(0)
+        _ = engine.run()
+        advance(minutes: 30)
+        let before = (store.item(id: alert.id), store.item(id: urgent.id))
+
+        setIdle(2000)
+        let run = engine.run()
+        #expect(run.nudges.isEmpty)
+        #expect(run.held == [alert.id, urgent.id])
+        #expect(store.item(id: alert.id) == before.0)
+        #expect(store.item(id: urgent.id) == before.1)
     }
 
     // MARK: - Holding, and coming back
@@ -255,7 +272,7 @@ final class FakeIdleSource: IdleSource {
     @Test func aHoldShorterThanTheLateToleranceIsStillForgiven() throws {
         let (store, engine, id) = try primed(.alert)  // first nudge at +30
         advance(minutes: 30)
-        setIdle(301)  // due now but the user has been away a little over five minutes
+        setIdle(1801)  // due now but the user has been away a little over thirty minutes
         #expect(engine.run().nudges.isEmpty)
 
         advance(seconds: 90)  // back after 90 s: inside the 120 s tolerance
@@ -364,13 +381,14 @@ final class FakeIdleSource: IdleSource {
     }
 
     @Test func customThresholdsReachTheEngine() throws {
-        let (store, engine) = try make(policy: PresencePolicy(alertIdleThreshold: 20, urgentIdleThreshold: 90))
+        let (store, engine) = try make(policy: PresencePolicy(presentThreshold: 20, awayThreshold: 90))
         let item = try #require(store.add(title: "x", priority: .alert))
         advance(minutes: 30)
-        setIdle(25)
+        setIdle(95)
         #expect(engine.run().held == [item.id])
-        setIdle(10)
-        #expect(engine.run().nudges.count == 1)
+        setIdle(25)
+        let uncounted = engine.run()
+        #expect(uncounted.nudges.first?.uncounted == true)
     }
 
     // MARK: - Waking
@@ -402,19 +420,35 @@ final class FakeIdleSource: IdleSource {
         _ = try #require(store.add(title: "u", priority: .urgent))
         advance(minutes: 30)
         setIdle(0)
-        _ = engine.run()  // first nudges at +30; Urgent next due +40, Alert +60
-        advance(minutes: 30)  // now +60: the Alert is due
-        setIdle(600)  // Alert held, Urgent delivered (due since +40, lastNudged now +60)
+        _ = engine.run()  // both nudge at +30 (the Urgent was due since +10, so it was late)
+        advance(minutes: 30)  // now +60: the Alert is due again
+        setIdle(0, locked: true)  // locked: the Alert is held
         let run = engine.run()
-        #expect(run.held == [alert.id])
+        #expect(run.held.contains(alert.id))
 
-        // The Urgent is next due in 10 minutes, but the held Alert wants a look in 10 s.
-        #expect(engine.nextWake() == .poll(at: current.addingTimeInterval(10)))
+        // Whatever else is pending, the held Alert wants a look in 10 s, not a spin.
+        guard case .poll(let at) = engine.nextWake() else {
+            Issue.record("expected a presence poll")
+            return
+        }
+        #expect(at <= current.addingTimeInterval(10))
+        #expect(at > current)
+    }
 
-        // Close to the Urgent's due time, its own due date wins over the poll.
-        advance(minutes: 9)
-        advance(seconds: 55)
-        #expect(engine.nextWake() == .poll(at: current.addingTimeInterval(5)))
+    @Test func aHeldItemPollsEvenWhenAnotherItemIsDueSooner() throws {
+        let (store, engine) = try make()
+        let alert = try #require(store.add(title: "a", priority: .alert))
+        advance(minutes: 25)
+        let urgent = try #require(store.add(title: "u", priority: .urgent))  // due at +35
+        advance(minutes: 5)  // +30: the Alert is due, the Urgent isn't
+        setIdle(0, locked: true)
+        #expect(engine.run().held == [alert.id])
+        #expect(engine.nextWake() == .poll(at: current.addingTimeInterval(10)), "10 s poll beats the Urgent's 5 min")
+
+        advance(minutes: 4)
+        advance(seconds: 55)  // the Urgent is now 5 s away
+        #expect(engine.nextWake() == .poll(at: current.addingTimeInterval(5)), "its own due date wins")
+        _ = urgent
     }
 
     @Test func anUrgentDeliveredUncountedNeedsNoPolling() throws {
@@ -434,5 +468,95 @@ final class FakeIdleSource: IdleSource {
         #expect(store.item(id: id)?.lastNudgedAt == current, "repaired")
         #expect(storage.saved?.items.first?.lastNudgedAt == current, "and saved")
         #expect(engine.nextWake() == .at(current.addingTimeInterval(30 * 60)))
+    }
+
+    // MARK: - Coalescing window
+
+    @Test func anAlertAndAnUrgentDueOneSecondApartShareOnePassAndOneSound() throws {
+        // The real-world case: Alert every 30 min and Urgent every 10 min line up
+        // every half hour, and the timer used to fire twice a second apart.
+        let (store, engine) = try make()
+        let alert = try #require(store.add(title: "a", priority: .alert))  // due at +1800
+        current = Self.start.addingTimeInterval(1201)
+        let urgent = try #require(store.add(title: "u", priority: .urgent))  // due at +1801
+        current = Self.start.addingTimeInterval(1800)
+        setIdle(0)
+
+        let run = engine.run()
+        #expect(Set(run.nudges.map(\.itemID)) == [alert.id, urgent.id])
+        #expect(run.plan.sound == .urgent, "one sound, the loudest of the pass")
+
+        advance(seconds: 1)
+        #expect(engine.run() == .idle, "no second pass a second later, so no second sound")
+    }
+
+    @Test func aPassTakesWhateverIsDueWithinTenSecondsAndNothingBeyond() throws {
+        let (store, engine) = try make()
+        let early = try #require(store.add(title: "early", priority: .alert))  // due at +1800
+        advance(seconds: 9)
+        let near = try #require(store.add(title: "near", priority: .alert))  // due at +1809
+        advance(seconds: 2)
+        let far = try #require(store.add(title: "far", priority: .alert))  // due at +1811
+        current = Self.start.addingTimeInterval(1800)  // the first is due now
+        setIdle(0)
+
+        let run = engine.run()
+        #expect(Set(run.nudges.map(\.itemID)) == [early.id, near.id], "9 s ahead is in, 11 s is out")
+        #expect(store.item(id: far.id)?.lastNudgedAt == nil, "the far one is untouched")
+        #expect(run.plan.notifications.count == 2)
+        #expect(run.plan.sound == .alert, "one sound")
+        #expect(run.nudges.allSatisfy { !$0.wasLate }, "early is not late")
+    }
+
+    @Test func theWindowIsInclusiveAtExactlyTenSeconds() throws {
+        let (store, engine) = try make()
+        _ = try #require(store.add(title: "a", priority: .alert))
+        advance(seconds: 10)
+        let b = try #require(store.add(title: "b", priority: .alert))
+        current = Self.start.addingTimeInterval(1800)
+        setIdle(0)
+        #expect(Set(engine.run().nudges.map(\.itemID)).contains(b.id))
+    }
+
+    @Test func coalescedItemsRepeatOneIntervalLaterAndAreNotNudgedTwice() throws {
+        let (store, engine) = try make()
+        let a = try #require(store.add(title: "a", priority: .alert))
+        advance(seconds: 5)
+        let b = try #require(store.add(title: "b", priority: .alert))
+        current = Self.start.addingTimeInterval(1800)
+        setIdle(0)
+        #expect(engine.run().nudges.count == 2)
+
+        advance(seconds: 6)  // where the second would have come due by itself
+        #expect(engine.run() == .idle, "no second pass for the one already delivered")
+        #expect(engine.nextWake() == .at(current.addingTimeInterval(1800 - 6)))
+        #expect(store.item(id: a.id)?.lastNudgedAt == store.item(id: b.id)?.lastNudgedAt)
+    }
+
+    @Test func anItemJustBeyondTheWindowStillGetsItsOwnLaterPass() throws {
+        let (store, engine) = try make()
+        let alert = try #require(store.add(title: "a", priority: .alert))  // due at +1800
+        current = Self.start.addingTimeInterval(1211)
+        let later = try #require(store.add(title: "l", priority: .urgent))  // due at +1811
+        current = Self.start.addingTimeInterval(1800)
+        setIdle(0)
+
+        let run = engine.run()
+        #expect(run.nudges.map(\.itemID) == [alert.id])
+        #expect(store.item(id: later.id)?.lastNudgedAt == nil, "11 s ahead is left for its own pass")
+        #expect(engine.nextWake() == .at(current.addingTimeInterval(11)))
+    }
+
+    @Test func aHeldItemInsideTheWindowIsHeldLikeAnyOther() throws {
+        let (store, engine) = try make()
+        let a = try #require(store.add(title: "a", priority: .alert))
+        advance(seconds: 6)
+        let b = try #require(store.add(title: "b", priority: .alert))
+        current = Self.start.addingTimeInterval(1800)
+        setIdle(0, locked: true)
+        let run = engine.run()
+        #expect(run.nudges.isEmpty)
+        #expect(run.held == [a.id, b.id])
+        #expect(store.item(id: b.id)?.lastNudgedAt == nil, "untouched")
     }
 }

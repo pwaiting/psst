@@ -234,8 +234,12 @@ enum EditFocus {
             case .verified:
                 PsstLog.edit.notice("restore verified: frontmost=\(frontID, privacy: .public) panelKey=\(panelKey, privacy: .public) attempt=\(attempt)")
             case .panelStillKey:
-                // The target is in front but the panel still thinks it has the
-                // keyboard. Make it let go.
+                // LOAD-BEARING, do not remove. Hand-testing showed that after the
+                // previous app is activated, the panel does NOT lose key status
+                // by itself: this branch ran on every successful restore. Left
+                // key, the panel keeps claiming the keyboard even though another
+                // app is in front. Resigning it here is what makes typing go to
+                // the restored app.
                 panel?.resignKey()
                 PsstLog.edit.notice("restore: target is frontmost but panel was still key; resigned it (attempt=\(attempt))")
             case .userMovedOn:

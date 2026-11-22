@@ -124,6 +124,11 @@ Notes on the panel:
   "restore FAILED" (then retries once via `NSWorkspace.openApplication`), or
   "restore skipped: user moved on" (never retried). Judged by
   `InlineEditPolicy.restoreOutcome`.
+- **`panel.resignKey()` in `verifyRestore` is load-bearing, not a safety net.**
+  Confirmed in hand-testing: after the previous app is activated the panel does
+  NOT lose key status by itself (the "panel was still key; resigned it" branch
+  ran on every restore). Without it the panel keeps claiming the keyboard and
+  typing doesn't reach the restored app. Don't remove it.
   the tap handler runs. Losing first responder ends the edit
   (synchronously), so deliberate ends (blank click) go through
   `EditFocus.endDeliberately`. `EditFocus.openEdits` keeps a hand-off between
@@ -167,26 +172,27 @@ edit bug is chased. Remove those excerpts once editing is confirmed reliable.
 
 ## Status
 
-Milestones 1 to 3 are done, plus fixes for vanishing items, inline editing,
-dark mode and the double-click-to-edit race. Nothing is pushed.
+Milestones 1 to 3 are done, and inline editing is complete and confirmed by
+hand-testing end to end: single and double click, wrapped multi-line items (5-7
+lines), from another app and with Psst already active, Esc/Return/blank click,
+one edit at a time, and focus returning to the previous app when (and only
+when) Psst wasn't active at the start. Nothing is pushed.
 
-Open issue: inline editing was flaky after commit 4789f58 (large wrapped
-Urgent item). Commit 4bfbe01 replaced the SwiftUI TextField with
-an NSTextView editor; 772ad59 fixed double-click while Psst is already active
-(start on mouseDown, blank-click rule). The user confirmed: wrapped 5-7 line
-items edit correctly, from single or double click, Esc/Return/blank click fine,
-one edit at a time, and opening from TextEdit works. At 2499a6a the app correctly detected
-that an edit began from TextEdit and which app to return to, but the
-activation request had no effect (cooperative activation, above). Fixed with
-yield + `activate(from:)`, verification logging and a fallback;
-**awaiting the user's hand-test of C1-C3** (open from TextEdit, then Return,
-then blank click, each returning focus to TextEdit), then milestone 4.
+Next: milestone 4 (quick capture), pending the user's OK on the plan.
+
+Known minor issue: dragging the panel works only from its top strip, not from
+inside the card (low priority).
+
+Temporary diagnostics to remove once the user says editing is settled: the item
+text excerpt in `edit` log lines (see Logging.swift), and the per-mouseDown log
+in `FloatingPanel.sendEvent`.
 
 ## Milestones
 
 1. Scaffold. Done.
 2. Model + persistence (39 tests). Done.
-3. Floating panel (menu-bar shell, inline edit, undo, dark mode). Done.
+3. Floating panel (menu-bar shell, inline edit, undo, dark mode). Done,
+   including the inline-edit reliability work (commits 4bfbe01 to d73f0e4).
 4. Quick capture: global hotkey opens a small input box, Enter saves, optional
    priority pick (default Normal). Then remove the temporary "Add Test Item"
    menu (PsstApp.swift, AppDelegate.addTestItem).

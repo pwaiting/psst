@@ -294,4 +294,32 @@ import Testing
         let second = try makeStore(storage)
         #expect(second.pendingCarryover().isEmpty)
     }
+
+    // MARK: - Save observers
+
+    @Test func saveObserversRunOnEverySuccessfulSaveWithTheSavedDocument() throws {
+        let store = try makeStore()
+        var seen: [[String]] = []
+        store.observeSaves { seen.append($0.items.map(\.title)) }
+
+        let item = try #require(store.add(title: "one"))
+        store.rename(item.id, to: "uno")
+
+        #expect(seen == [["one"], ["uno"]])
+    }
+
+    @Test func saveObserversDoNotRunAfterAFailedSaveButDoOnTheRetry() throws {
+        let storage = InMemoryItemStorage()
+        let store = try makeStore(storage)
+        var calls = 0
+        store.observeSaves { _ in calls += 1 }
+
+        storage.failSaves = true
+        store.add(title: "x")
+        #expect(calls == 0)
+
+        storage.failSaves = false
+        store.retrySave()
+        #expect(calls == 1)
+    }
 }

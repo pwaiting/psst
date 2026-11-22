@@ -81,9 +81,10 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
   InlineEditPolicy.swift         Pure rules for inline editing (caret, clicks,
                                  where a gesture began, focus restore)
   ActivationHistory.swift        Pure record of app activation order (pids)
-  QuickCapture.swift             CaptureDraft, DraftStorage (file + in-memory),
-                                 @MainActor @Observable QuickCapture: the box's
-                                 text/priority, kept draft, draft-clearing rule
+  QuickCapture.swift             CaptureDraft, StoredDraft, DraftStorage (JSON
+                                 file + in-memory), @MainActor @Observable
+                                 QuickCapture: the box's text/priority, kept
+                                 draft, draft-clearing rule
   HotkeyStatus.swift             Pure "will the hotkey work?" decision
 Psst/
   PsstApp.swift                  MenuBarExtra (bell): Show Psst, Quick Capture
@@ -121,11 +122,22 @@ Notes on quick capture (milestone 4):
   open (so the `NSTextView` claims the keyboard anew). Return saves,
   Option-Return adds a line, Esc keeps the text as a draft, clicking away keeps
   it too. Blank Return does nothing and the box stays open.
-- Draft: only the text is kept, in `capture-draft.txt` beside `items.json`,
-  written on every keystroke and cleared only after `ItemStore.add` succeeded
-  with no save error. If the item write fails, the box and draft stay; pressing
-  Return again reuses the already-added in-memory item (no duplicate) and calls
-  `ItemStore.retrySave()`. Priority resets to Normal on every open.
+- Draft: `capture-draft.json` beside `items.json` holds `{text, priority,
+  pendingItemID}`, written (atomically) on every text or priority change; no
+  file when the text is blank. A restored draft restores its priority; priority
+  resets to Normal only when there is no draft. A legacy `capture-draft.txt` is
+  read as text (Normal) and retired by the first JSON save.
+- Clearing: the draft is cleared when its item has reached disk. If the write
+  fails, the box and draft stay and the draft links to the in-memory item
+  (`pendingItemID`); Return again reuses that item (no duplicate) via
+  `ItemStore.retrySave()`. `ItemStore.observeSaves` reports every successful
+  save; on each, and at launch, a linked item that is on disk with a title equal
+  to the draft text clears the draft. Different text keeps the draft and drops
+  the link (newer words are never lost). At launch a link to an item not on
+  disk is dropped.
+- An unreadable draft file is renamed aside (`capture-draft.unreadable-<time>.
+  json`), logged by path only, and never overwritten or deleted; if it can't be
+  moved aside, saving is refused. Unlike items.json the draft has no `.bak`.
 - Focus: `EditFocus.noteCaptureStart()` (before Psst activates) records whether
   Psst was active and which app was in front; `awaitCaptureKey` activates and
   waits until the panel is key and stable; `endCapture` hands focus back via the
@@ -201,7 +213,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (84 at the time of writing):
+Run the model tests (101 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -245,7 +257,7 @@ Known minor issues:
 4. Quick capture: global hotkey (Ctrl-Option-Space) opens a small input box,
    Return saves, optional priority pick (default Normal), Esc keeps a draft.
    Hotkey-conflict message and "(draft saved)" in the bell menu; temporary
-   "Add Test Item" menu and item-text log excerpts removed. Code done, 84
+   "Add Test Item" menu and item-text log excerpts removed. Code done, 101
    tests; awaiting the user's hand-test. Plan and checklist:
    `docs/milestone-4.md`.
 5. Priority tiers live: notifications, sounds, repeats, escalation, Urgent

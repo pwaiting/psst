@@ -22,6 +22,7 @@ public final class ItemStore {
     public var settings: NudgeSettings
 
     @ObservationIgnored private let storage: ItemStorage
+    @ObservationIgnored private var saveObservers: [@MainActor (ItemDocument) -> Void] = []
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let calendar: Calendar
 
@@ -80,6 +81,13 @@ public final class ItemStore {
         items.append(item)
         persist()
         return item
+    }
+
+    /// Calls `handler` with the saved document after every save that succeeds
+    /// (never after a failed one). Runs inside the mutating call, so keep it
+    /// short and don't change the store from it.
+    public func observeSaves(_ handler: @escaping @MainActor (ItemDocument) -> Void) {
+        saveObservers.append(handler)
     }
 
     /// Writes the current state to disk again, for after a failed save.
@@ -210,6 +218,7 @@ public final class ItemStore {
         do {
             try storage.save(document)
             lastSaveError = nil
+            for observer in saveObservers { observer(document) }
         } catch {
             lastSaveError = error
         }

@@ -1,7 +1,7 @@
 # Milestone 4: quick capture
 
-Status: **built, awaiting the user's hand-test.** Steps 1 to 5 are done (84 unit
-tests pass, the app builds). The UI has not been hand-tested; see "Hand-test
+Status: **built, awaiting the user's hand-test.** Steps 1 to 5 are done, plus the
+draft-hardening change below (101 unit tests pass, the app builds). The UI has not been hand-tested; see "Hand-test
 checklist" below. Implementation notes are in CLAUDE.md ("Notes on quick
 capture").
 
@@ -22,9 +22,31 @@ the default priority; the user can optionally pick Alert or Urgent first.
    so a crash or quit doesn't lose it. It is cleared only after the item has
    actually been saved. (Principle #1: never lose a captured thought. Discarding
    would break it; auto-saving could create items the user meant to abandon.)
+   *Refined after review, see decisions 4 to 6.*
 3. **After a capture, the main panel behaves as it does today:** Normal shows
    the panel without taking focus; Alert and Urgent slide it in. Milestone 5
    takes over the alert behaviour later.
+4. **A restored draft restores its priority.** Priority resets to Normal only
+   when there is no draft (no text, or only whitespace). This replaces the
+   earlier "resets to Normal on every open".
+5. **A draft is cleared by any successful save of its item, not only by
+   Return.** If a save fails, the item stays in memory and the draft keeps a
+   link to it (`pendingItemID`). `ItemStore.observeSaves` reports every
+   successful save. On each one, and at launch: if the linked item is on disk
+   AND the draft text equals that item's title, the draft and link are cleared.
+   If the text differs (the user kept typing), the draft is kept and the link
+   dropped, so newer words are never lost. At launch, a link to an item that
+   is not on disk is dropped (it only lived in a session that ended) and the
+   draft stays as the only copy. This prevents a stale draft from creating a
+   duplicate after, say, Done on the item succeeded.
+6. **The draft file is JSON** (`capture-draft.json`: text, priority,
+   pendingItemID), written with the same atomic `Data.write(.atomic)` as
+   items.json, but without a rolling `.bak`. A legacy plain-text
+   `capture-draft.txt` is read as text with Normal priority and removed once a
+   JSON draft replaces it. An unreadable draft file is never overwritten or
+   deleted: it is renamed aside (`capture-draft.unreadable-<time>.json`, same
+   pattern as items.json), logged (path only, no text), and the box starts
+   empty. If it can't be renamed, saving is refused rather than overwriting.
 
 ## Additions (made by the user)
 
@@ -55,7 +77,8 @@ the default priority; the user can optionally pick Alert or Urgent first.
   Return saves, Option-Return adds a line break, Esc dismisses (keeping a draft
   if there is text). SwiftUI's own text field was unreliable for focus.
 - **Priority pick:** a Normal / Alert / Urgent control under the field, in the
-  existing priority colours. Resets to Normal on every open. ⌘1, ⌘2, ⌘3 choose a
+  existing priority colours. Starts at Normal unless a draft is restored (decision
+  4). ⌘1, ⌘2, ⌘3 choose a
   priority without leaving the keyboard; Return saves with the current choice.
 - **Focus:** the hotkey comes from another app, so Psst must become active to
   take typing. Reuse the machinery confirmed working in inline editing:
@@ -64,7 +87,9 @@ the default priority; the user can optionally pick Alert or Urgent first.
   restore, and resign the panel's key status (load-bearing, see CLAUDE.md). Add
   a hotkey entry point to `EditFocus`; do not refactor the code that works.
 - **Save:** `store.add` saves to disk before the box closes. If the save fails,
-  the box and draft stay, and the existing save-error banner shows.
+  the box and draft stay, and the existing save-error banner shows. Pressing
+  Return again reuses the already-added item (no duplicate) and retries the
+  write.
 - **Bell menu:**
   - Add "Quick Capture" showing the shortcut ("Quick Capture (draft saved)"
     while a draft exists), so capture works even if the hotkey conflicts or the
@@ -84,7 +109,18 @@ the default priority; the user can optionally pick Alert or Urgent first.
 - Draft-clearing rule: clear only when the item was added and no save error is
   set. Using a failing `InMemoryItemStorage`, prove a draft survives a failed
   save, and that dismissing with text keeps it.
-- Reopen: a kept draft comes back with its text, and priority resets to Normal.
+- Reopen: a kept draft comes back with its text and priority, including after a
+  relaunch. Priority resets to Normal only when there is no draft.
+- Save signal: observers run on every successful save, never on a failed one,
+  and again on the retry.
+- Draft clearing by later saves: a failed capture followed by any successful
+  save (for example Done) clears the draft; changed text keeps the draft and
+  drops the link; a still-failing save keeps everything. The same rules at
+  launch, including a link to an item that is not on disk.
+- Draft file: JSON round trip; legacy plain text migrates (Normal, no link) and
+  is retired by the first save; clearing removes it; an unreadable file (bad
+  bytes, unknown priority, bad legacy text) is renamed aside with its bytes
+  intact, and a save over it, with or without a load first, never destroys it.
 - "Has a draft" is true only for non-blank text (drives the menu label).
 - The existing `ItemStore` tests already cover save-on-add. The window, hotkey
   and focus handoff are UI: verify with logs and the user's hand-test, never
@@ -122,8 +158,11 @@ Build and run first. Tick each one; report anything that doesn't match.
    without taking focus. Clicking a priority button must not close the box or
    stop typing.
 4. **Priorities by keyboard.** Cmd-1, Cmd-2, Cmd-3 switch Normal / Alert /
-   Urgent while the caret stays in the field. Priority starts at Normal on every
-   open, even after you picked Urgent and pressed Esc.
+   Urgent while the caret stays in the field. With no draft, priority starts at
+   Normal: pick Urgent, type nothing, press Esc, reopen: Normal. With a draft,
+   the priority comes back with it: pick Urgent, type something, press Esc,
+   reopen: your text is there and Urgent is still selected. After a save, the
+   next open starts at Normal.
 5. **Esc keeps a draft.** Type something, press Esc. The box closes, focus
    returns to the other app, and the bell menu reads "Quick Capture (draft
    saved)".
@@ -133,7 +172,8 @@ Build and run first. Tick each one; report anything that doesn't match.
    desktop. The box closes and the menu says "(draft saved)". Focus stays where
    you clicked.
 8. **Quit keeps the draft.** Type, Esc, quit Psst from the bell menu, relaunch:
-   the menu still says "(draft saved)" and the text is back.
+   the menu still says "(draft saved)" and the text is back, with the priority
+   you had picked.
 9. **Blank Return saves nothing.** Open, press Return with nothing (or only
    spaces) typed: no item is added and the box stays open.
 10. **Option-Return** adds a line break instead of saving.
@@ -158,7 +198,10 @@ Build and run first. Tick each one; report anything that doesn't match.
 17. **Dark mode.** The box follows the system appearance.
 18. **Save failure** (optional, needs a read-only data folder): the banner in
     the box says it couldn't save, the box and text stay, and Return after
-    fixing the folder saves exactly one item.
+    fixing the folder saves exactly one item. Variant: after the failure, fix
+    the folder and press Done on that item in the main panel instead: the draft
+    clears by itself and the menu goes back to plain "Quick Capture", so a
+    later Return can't create a duplicate.
 
 If something misbehaves, the log says what happened:
 

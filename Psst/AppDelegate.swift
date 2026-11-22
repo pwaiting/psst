@@ -31,7 +31,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// that is logged.
     private static func makeDraftStorage() -> DraftStorage {
         do {
-            return FileDraftStorage(fileURL: try FileDraftStorage.defaultFileURL())
+            return FileDraftStorage(
+                fileURL: try FileDraftStorage.defaultFileURL(),
+                legacyFileURL: try FileDraftStorage.defaultLegacyFileURL()
+            )
         } catch {
             PsstLog.capture.notice("draft file unavailable, keeping the draft in memory only: \(error.localizedDescription, privacy: .public)")
             return InMemoryDraftStorage()
@@ -59,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         captureHotkey.install { [weak self] in
             self?.captureController?.open(source: "hotkey")
         }
+        reportDraftLoadOutcome()
         reportLoadOutcome()
         // Always show the panel on launch: the menu bar icon can end up hidden
         // behind the notch, so the panel must be reachable without it.
@@ -89,6 +93,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             \(error.localizedDescription)
             """
         alert.runModal()
+    }
+
+    /// An unreadable draft file was set aside, not overwritten. Logged without
+    /// any of its content.
+    private func reportDraftLoadOutcome() {
+        guard case .unreadable(let preserved) = quickCapture.draftLoadOutcome else { return }
+        if let preserved {
+            PsstLog.capture.notice("draft file was unreadable; kept, not deleted, at \(preserved.path, privacy: .public)")
+        } else {
+            PsstLog.capture.notice("draft file was unreadable and could not be moved aside; it is left untouched and new drafts won't be saved until that is fixed")
+        }
     }
 
     private func reportLoadOutcome() {

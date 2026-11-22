@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import PsstCore
 
 extension NSApplication {
@@ -206,18 +207,18 @@ enum EditFocus {
     /// app forward, the active app has to hand activation over. Psst is the
     /// active app here, so it yields to the target and then activates it on its
     /// own behalf. A plain `activate()` is silently ignored.
-    private static func requestRestore(to target: NSRunningApplication) {
+    private static func requestRestore(to target: NSRunningApplication, log: Logger = PsstLog.edit) {
         NSApp.yieldActivation(to: target)
         let accepted = target.activate(from: NSRunningApplication.current, options: [])
-        PsstLog.edit.notice("restore requested: target=\(target.bundleIdentifier ?? "?", privacy: .public) accepted=\(accepted, privacy: .public)")
-        verifyRestore(target, attempt: 1)
+        log.notice("restore requested: target=\(target.bundleIdentifier ?? "?", privacy: .public) accepted=\(accepted, privacy: .public)")
+        verifyRestore(target, attempt: 1, log: log)
     }
 
     /// Checks, shortly afterwards, that focus really moved, and says so in the
     /// log either way. If the request was ignored, tries once more by a
     /// different route. If the user has gone somewhere else meanwhile, leaves
     /// them there.
-    private static func verifyRestore(_ target: NSRunningApplication, attempt: Int) {
+    private static func verifyRestore(_ target: NSRunningApplication, attempt: Int, log: Logger = PsstLog.edit) {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(250))
             let front = NSWorkspace.shared.frontmostApplication
@@ -232,7 +233,7 @@ enum EditFocus {
             let panelKey = panel?.isKeyWindow ?? false
             switch outcome {
             case .verified:
-                PsstLog.edit.notice("restore verified: frontmost=\(frontID, privacy: .public) panelKey=\(panelKey, privacy: .public) attempt=\(attempt)")
+                log.notice("restore verified: frontmost=\(frontID, privacy: .public) panelKey=\(panelKey, privacy: .public) attempt=\(attempt)")
             case .panelStillKey:
                 // LOAD-BEARING, do not remove. Hand-testing showed that after the
                 // previous app is activated, the panel does NOT lose key status
@@ -241,16 +242,16 @@ enum EditFocus {
                 // app is in front. Resigning it here is what makes typing go to
                 // the restored app.
                 panel?.resignKey()
-                PsstLog.edit.notice("restore: target is frontmost but panel was still key; resigned it (attempt=\(attempt))")
+                log.notice("restore: target is frontmost but panel was still key; resigned it (attempt=\(attempt))")
             case .userMovedOn:
-                PsstLog.edit.notice("restore skipped: user moved on to \(frontID, privacy: .public) (attempt=\(attempt))")
+                log.notice("restore skipped: user moved on to \(frontID, privacy: .public) (attempt=\(attempt))")
             case .ignored:
                 if attempt == 1 {
-                    PsstLog.edit.notice("restore FAILED: frontmost=\(frontID, privacy: .public) panelKey=\(panelKey, privacy: .public); trying fallback")
-                    openViaWorkspace(target)
-                    verifyRestore(target, attempt: 2)
+                    log.notice("restore FAILED: frontmost=\(frontID, privacy: .public) panelKey=\(panelKey, privacy: .public); trying fallback")
+                    openViaWorkspace(target, log: log)
+                    verifyRestore(target, attempt: 2, log: log)
                 } else {
-                    PsstLog.edit.notice("restore FAILED after fallback: frontmost=\(frontID, privacy: .public) panelKey=\(panelKey, privacy: .public)")
+                    log.notice("restore FAILED after fallback: frontmost=\(frontID, privacy: .public) panelKey=\(panelKey, privacy: .public)")
                 }
             }
         }
@@ -258,15 +259,75 @@ enum EditFocus {
 
     /// Fallback: ask Launch Services to bring the app forward, which doesn't
     /// depend on Psst's own activation state.
-    private static func openViaWorkspace(_ target: NSRunningApplication) {
+    private static func openViaWorkspace(_ target: NSRunningApplication, log: Logger) {
         guard let url = target.bundleURL else { return }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
             if let error {
-                PsstLog.edit.notice("restore fallback error: \(error.localizedDescription, privacy: .public)")
+                log.notice("restore fallback error: \(error.localizedDescription, privacy: .public)")
             }
         }
+    }
+
+    // MARK: - Quick capture
+
+    // The capture box borrows the keyboard the same way an inline edit does:
+    // Psst becomes active so typing reaches it, the app the user was in is
+    // remembered, and it is handed back afterwards only if Psst was NOT active
+    // when the capture began (see `InlineEditPolicy.shouldRestoreFocus`). The
+    // hand-back reuses `requestRestore`/`verifyRestore`, including the
+    // load-bearing `resignKey`, but logs under the `capture` category.
+
+    private static var captureVisitOpen = false
+    private static var captureStartedActive = false
+    private static var captureTarget: NSRunningApplication?
+
+    /// Call when the capture box opens, before Psst activates: that is the only
+    /// moment "was Psst active?" and "who was in front?" can still be answered.
+    static func noteCaptureStart() {
+        guard !captureVisitOpen else { return }
+        captureVisitOpen = true
+        captureStartedActive = NSApp.isActive
+        captureTarget = captureStartedActive ? nil : appBeforePsst()
+        PsstLog.capture.notice("capture focus: startedActive=\(captureStartedActive, privacy: .public) previousApp=\(captureTarget?.bundleIdentifier ?? "none", privacy: .public)")
+    }
+
+    /// Activates Psst and shows `panel` until it is key and has been stable for
+    /// about 100 ms. Returns false if that doesn't happen within a second.
+    static func awaitCaptureKey(_ panel: NSPanel) async -> Bool {
+        var stableChecks = 0
+        for _ in 0..<40 {
+            if NSApp.isActive && panel.isKeyWindow {
+                stableChecks += 1
+                if stableChecks >= 4 { return true }
+            } else {
+                stableChecks = 0
+                if !NSApp.isActive { NSApp.activate() }
+                panel.makeKeyAndOrderFront(nil)
+            }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        return false
+    }
+
+    /// The capture box has closed. `restoreFocus` means the user ended it on
+    /// purpose (saved, or pressed Esc); a click away never restores.
+    static func endCapture(reason: String, restoreFocus: Bool) {
+        guard captureVisitOpen else { return }
+        captureVisitOpen = false
+        let target = captureTarget
+        let startedActive = captureStartedActive
+        captureTarget = nil
+
+        var restoreRequested = false
+        if InlineEditPolicy.shouldRestoreFocus(psstWasActiveWhenEditStarted: startedActive, endedDeliberately: restoreFocus),
+           NSApp.isActive, let target, !target.isTerminated {
+            requestRestore(to: target, log: PsstLog.capture)
+            restoreRequested = true
+        }
+        // "requested" only means the call was made; `verifyRestore` logs the outcome.
+        PsstLog.capture.notice("capture ended: \(reason, privacy: .public), startedActive=\(startedActive, privacy: .public), restoreRequested=\(restoreRequested, privacy: .public)")
     }
 
     // MARK: - Blank clicks

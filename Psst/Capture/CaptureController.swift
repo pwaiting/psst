@@ -60,16 +60,35 @@ final class CaptureController {
             onFocusLost: { [weak self] in self?.fieldLostFocus() }
         ))
         panel.centreOnMouseScreen()
-        focus()
+
+        // Must come before Psst activates: it records whether Psst was already
+        // the active app, and which app to hand the keyboard back to.
+        EditFocus.noteCaptureStart()
+        Task { @MainActor in
+            let began = Date()
+            guard await EditFocus.awaitCaptureKey(panel) else {
+                guard isOpen else { return }
+                PsstLog.capture.notice("could not get keyboard focus; closing (draft kept)")
+                dismiss(reason: "no keyboard focus", restoreFocus: true)
+                return
+            }
+            // Closed again while we waited (Esc is impossible before ready, but
+            // a dismiss from another path is not).
+            guard isOpen else { return }
+            isReady = true
+            refocusField()
+            let ms = Int(Date().timeIntervalSince(began) * 1000)
+            PsstLog.capture.notice("box ready after \(ms)ms, fieldFocused=\(self.panel.firstResponder is EditingTextView, privacy: .public)")
+        }
     }
 
     // MARK: - Focus
 
-    /// Brings the window forward and gives it the keyboard.
+    /// The hotkey or menu item was used while the box is open: bring it back
+    /// to the front and give the keyboard to the field.
     private func focus() {
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
-        isReady = true
         refocusField()
     }
 
@@ -118,6 +137,7 @@ final class CaptureController {
             PsstLog.capture.notice("saved: chars=\(chars) priority=\(priority.rawValue, privacy: .public)")
             close()
             onCaptured(priority)
+            EditFocus.endCapture(reason: "saved", restoreFocus: true)
         }
     }
 
@@ -126,6 +146,7 @@ final class CaptureController {
         capture.dismiss()
         PsstLog.capture.notice("dismissed (\(reason, privacy: .public)): draftChars=\(self.capture.draft.text.utf16.count) hasDraft=\(self.capture.hasDraft, privacy: .public)")
         close()
+        EditFocus.endCapture(reason: reason, restoreFocus: restoreFocus)
     }
 
     private func close() {

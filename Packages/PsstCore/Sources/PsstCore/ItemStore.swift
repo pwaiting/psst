@@ -82,6 +82,11 @@ public final class ItemStore {
         return item
     }
 
+    /// Writes the current state to disk again, for after a failed save.
+    public func retrySave() {
+        persist()
+    }
+
     public func complete(_ id: PsstItem.ID) {
         resolve(id, as: .done)
     }

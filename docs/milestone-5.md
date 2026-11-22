@@ -7,9 +7,9 @@ checkpoint 1; step 9 onward waits for the user's report.** Nothing is pushed.
 
 ## Resume here
 
-**Step 8 is built (see "As built" below). Next = the user's hand-test checkpoint
-1, then step 9 only after they report back.** The original step 8 brief, for
-reference:
+**Steps 8 and 9 are built; checkpoint 1 passed, the checkpoint 1 fixes are in
+(third revision below). Next = the user's hand-test checkpoint 2, then step 10
+only after they report back.** The original step 8 brief, for reference:
 
 - Steps 0 to 7 are done and committed (`git log` shows one commit per step).
   PsstCore has 195 tests, all passing. The app target builds and is unchanged
@@ -30,6 +30,24 @@ reference:
 - Rules that still apply: no synthetic input (including AppleScript and System
   Events), no item text in logs, never take keyboard focus from a nudge, don't
   push, one commit per step, tests passing at each.
+
+### Step 9 as built
+
+- `NudgeCues` (PsstCore, tested): waiting mark, escalated pulse, promoted label,
+  Got it offered for Alert only (while a nudge is unanswered), Snooze offered for
+  Alert and Urgent. The panel only draws what it says.
+- `PanelView`: Alert card Done, Got it, Snooze…; Urgent card Done and Snooze…
+  only. Smaller Alert/Urgent rows have a "…" menu (Got it for Alert, Snooze…).
+  Snooze… is a menu of the four fixed times plus "Pick a time…"; none is
+  preselected. The time is worked out when the user chooses, not when the menu
+  was drawn. "Pick a time…" is a popover with a graphical date and time picker
+  (mouse only, so Psst never takes the keyboard) and a Snooze button disabled
+  until the time is in the future.
+- Flash: `NudgeHighlights` (4 s) draws a border on the nudged card. Escalated
+  Urgent pulses slowly; with Reduce Motion both are a steady border instead.
+- Promoted Alert: card label "URGENT  promoted from Alert", row "Urgent (promoted)".
+- Urgent has no dismiss: no Got it, no Esc handling, closing the panel only hides it.
+- Not done yet: notifications (step 10), launch at login (step 12).
 
 ### Step 8 as built
 

@@ -9,12 +9,13 @@ private let editLog = PsstLog.edit
 /// The floating panel's content: one large focus item, the rest smaller below.
 struct PanelView: View {
     let store: ItemStore
+    let highlights: NudgeHighlights
 
     var body: some View {
         // Re-evaluate periodically so snoozed items reappear when their time
         // comes, even if nothing else changed.
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
-            PanelContent(store: store, tick: timeline.date)
+            PanelContent(store: store, highlights: highlights, tick: timeline.date)
         }
         .frame(minWidth: 300, minHeight: 200)
         .background(Color(nsColor: .windowBackgroundColor))
@@ -29,6 +30,7 @@ private struct RecentlyDone: Equatable {
 
 private struct PanelContent: View {
     let store: ItemStore
+    let highlights: NudgeHighlights
     /// Only here so the view body re-runs on every timeline tick.
     let tick: Date
 
@@ -48,8 +50,8 @@ private struct PanelContent: View {
                     VStack(alignment: .leading, spacing: 12) {
                         FocusCard(
                             item: focus,
-                            onDone: { complete(focus, from: "focus card") },
-                            onRename: { store.rename(focus.id, to: $0) }
+                            marks: marks(for: focus),
+                            actions: actions(for: focus, from: "focus card")
                         )
                         // A new focus item must not inherit the old one's edit state.
                         .id(focus.id)
@@ -63,8 +65,8 @@ private struct PanelContent: View {
                             ForEach(rest) { item in
                                 ItemRow(
                                     item: item,
-                                    onDone: { complete(item, from: "row") },
-                                    onRename: { store.rename(item.id, to: $0) }
+                                    marks: marks(for: item),
+                                    actions: actions(for: item, from: "row")
                                 )
                             }
                         }
@@ -111,6 +113,55 @@ private struct PanelContent: View {
         }
     }
 
+    private func marks(for item: PsstItem) -> ItemMarks {
+        ItemMarks(
+            cues: NudgeCues(item: item, settings: store.settings),
+            flashing: highlights.flashing.contains(item.id)
+        )
+    }
+
+    private func actions(for item: PsstItem, from source: String) -> ItemActions {
+        ItemActions(
+            done: { complete(item, from: source) },
+            rename: { store.rename(item.id, to: $0) },
+            gotIt: { gotIt(item) },
+            snoozeKind: { snooze(item, kind: $0) },
+            snoozeAt: { snooze(item, until: $0) },
+            snoozeOptions: SnoozeChoices.options(now: store.currentDate())
+        )
+    }
+
+    /// Quiets the nudge in view (Alert only). Doesn't reset the ignore count.
+    private func gotIt(_ item: PsstItem) {
+        log.notice("Got it pressed item=\(item.id.uuidString, privacy: .public)")
+        store.gotIt(item.id)
+    }
+
+    /// One of the menu's fixed times. The time is worked out now, when the user
+    /// chooses, not when the menu was drawn, so a menu left open can't snooze to
+    /// a moment that has already passed.
+    private func snooze(_ item: PsstItem, kind: SnoozeOption.Kind) {
+        guard let option = SnoozeChoices.options(now: store.currentDate()).first(where: { $0.kind == kind }) else {
+            log.notice("snooze option no longer offered item=\(item.id.uuidString, privacy: .public)")
+            return
+        }
+        _ = snooze(item, until: option.date)
+    }
+
+    /// Returns false (and snoozes nothing) if the time isn't in the future.
+    @discardableResult
+    private func snooze(_ item: PsstItem, until time: Date) -> Bool {
+        do {
+            try store.snooze(item.id, until: time)
+            let minutes = Int(time.timeIntervalSince(store.currentDate()) / 60)
+            log.notice("snoozed item=\(item.id.uuidString, privacy: .public) priority=\(item.priority.rawValue, privacy: .public) in~\(minutes)min")
+            return true
+        } catch {
+            log.notice("snooze refused item=\(item.id.uuidString, privacy: .public): time not in the future")
+            return false
+        }
+    }
+
     private func complete(_ item: PsstItem, from source: String) {
         // Diagnostic: records which control fired and the event behind it, so an
         // unexpected completion can be traced. Never logs the item's text.
@@ -130,56 +181,285 @@ private struct PanelContent: View {
 
 // MARK: - Cards and rows
 
+/// What an item's card shows about its nudges: the pure cues from PsstCore,
+/// plus whether it just nudged (the short flash).
+private struct ItemMarks {
+    var cues: NudgeCues
+    var flashing: Bool
+
+    var awaiting: Bool { cues.awaiting }
+    var escalated: Bool { cues.escalated }
+    var promoted: Bool { cues.promoted }
+}
+
+/// What the buttons on a card do.
+private struct ItemActions {
+    let done: () -> Void
+    let rename: (String) -> Bool
+    let gotIt: () -> Void
+    let snoozeKind: (SnoozeOption.Kind) -> Void
+    /// Returns false if the time was refused (not in the future).
+    let snoozeAt: (Date) -> Bool
+    /// The menu entries as of now (labels only; the time is recomputed on choice).
+    let snoozeOptions: [SnoozeOption]
+}
+
 private struct FocusCard: View {
     let item: PsstItem
-    let onDone: () -> Void
-    let onRename: (String) -> Bool
+    let marks: ItemMarks
+    let actions: ItemActions
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if item.priority != .normal {
-                Text(item.priority.label.uppercased())
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(item.priority.labelColor)
+                HStack(spacing: 6) {
+                    Text(item.priority.label.uppercased())
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(item.priority.labelColor)
+                    if marks.promoted {
+                        Text("promoted from Alert")
+                            .font(.caption)
+                            .foregroundStyle(item.priority.labelColor)
+                    }
+                    Spacer(minLength: 0)
+                    if marks.awaiting {
+                        Label("Waiting for you", systemImage: "bell.fill")
+                            .font(.caption)
+                            .foregroundStyle(item.priority.labelColor)
+                    }
+                }
             }
-            EditableTitle(title: item.title, style: .focus, lineLimit: nil, onCommit: onRename)
-            Button("Done", action: onDone)
-                .controlSize(.large)
-                .buttonStyle(.borderedProminent)
-                .tint(item.priority == .normal ? .accentColor : item.priority.tint)
+            EditableTitle(title: item.title, style: .focus, lineLimit: nil, onCommit: actions.rename)
+            HStack(spacing: 10) {
+                Button("Done", action: actions.done)
+                    .controlSize(.large)
+                    .buttonStyle(.borderedProminent)
+                    .tint(item.priority == .normal ? .accentColor : item.priority.tint)
+                // Alert only, and only while there is a nudge to quiet. Urgent has
+                // no dismiss: just Done or Snooze.
+                if marks.cues.offersGotIt {
+                    Button("Got it", action: actions.gotIt)
+                        .controlSize(.large)
+                        .help("Quiet this nudge. It will nudge again at the next repeat.")
+                }
+                if marks.cues.offersSnooze {
+                    SnoozeButton(actions: actions, title: item.title)
+                }
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(item.priority.wash, in: RoundedRectangle(cornerRadius: 12))
+        .nudgeEmphasis(tint: item.priority.tint, marks: marks, cornerRadius: 12)
         .accessibilityElement(children: .contain)
     }
 }
 
 private struct ItemRow: View {
     let item: PsstItem
-    let onDone: () -> Void
-    let onRename: (String) -> Bool
+    let marks: ItemMarks
+    let actions: ItemActions
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Button(action: onDone) {
+            Button(action: actions.done) {
                 Image(systemName: "circle")
                     .foregroundStyle(item.priority.tint)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Done: \(item.title)")
 
-            EditableTitle(title: item.title, style: .row, lineLimit: 3, onCommit: onRename)
+            EditableTitle(title: item.title, style: .row, lineLimit: 3, onCommit: actions.rename)
 
             if item.priority != .normal {
-                Text(item.priority.label)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(item.priority.labelColor)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(marks.promoted ? "Urgent (promoted)" : item.priority.label)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(item.priority.labelColor)
+                    if marks.awaiting {
+                        Image(systemName: "bell.fill")
+                            .font(.caption2)
+                            .foregroundStyle(item.priority.labelColor)
+                            .accessibilityLabel("Waiting for you")
+                    }
+                }
+                if marks.cues.offersSnooze {
+                    SnoozeRowMenu(item: item, marks: marks, actions: actions)
+                }
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(item.priority.wash, in: RoundedRectangle(cornerRadius: 8))
+        .nudgeEmphasis(tint: item.priority.tint, marks: marks, cornerRadius: 8)
+    }
+}
+
+// MARK: - Snooze
+
+/// The menu's fixed times plus "Pick a time…". Every entry has equal weight and
+/// none is highlighted or chosen for the user: snoozing is a decision.
+private struct SnoozeMenuItems: View {
+    let actions: ItemActions
+    let onPickATime: () -> Void
+
+    var body: some View {
+        ForEach(actions.snoozeOptions) { option in
+            Button(option.label) { actions.snoozeKind(option.kind) }
+        }
+        Divider()
+        Button("Pick a time…", action: onPickATime)
+    }
+}
+
+/// "Snooze…" on a card. Opens the menu; "Pick a time…" opens the date picker.
+private struct SnoozeButton: View {
+    let actions: ItemActions
+    let title: String
+    @State private var showPicker = false
+
+    var body: some View {
+        Menu("Snooze…") {
+            SnoozeMenuItems(actions: actions) { showPicker = true }
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .controlSize(.large)
+        .fixedSize()
+        .accessibilityLabel("Snooze: \(title)")
+        .popover(isPresented: $showPicker, arrowEdge: .bottom) {
+            SnoozePickerPopover(actions: actions) { showPicker = false }
+        }
+    }
+}
+
+/// The "…" menu on a smaller row: Got it (Alert) and Snooze…, so a nudge on an
+/// item that isn't the focus can be answered without reordering anything.
+private struct SnoozeRowMenu: View {
+    let item: PsstItem
+    let marks: ItemMarks
+    let actions: ItemActions
+    @State private var showPicker = false
+
+    var body: some View {
+        Menu {
+            if marks.cues.offersGotIt {
+                Button("Got it", action: actions.gotIt)
+            }
+            Menu("Snooze…") {
+                SnoozeMenuItems(actions: actions) { showPicker = true }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("More actions: \(item.title)")
+        .popover(isPresented: $showPicker, arrowEdge: .bottom) {
+            SnoozePickerPopover(actions: actions) { showPicker = false }
+        }
+    }
+}
+
+/// "Pick a time…": a calendar and clock. Snooze stays disabled until the time is
+/// in the future. Mouse-driven on purpose, so it works without Psst taking the
+/// keyboard.
+private struct SnoozePickerPopover: View {
+    let actions: ItemActions
+    let close: () -> Void
+
+    @State private var picked: Date
+    private let earliest: Date
+
+    init(actions: ItemActions, close: @escaping () -> Void) {
+        self.actions = actions
+        self.close = close
+        let now = Date()
+        earliest = now
+        // A starting point for the controls, not a choice: nothing happens
+        // until the user presses Snooze.
+        let start = now.addingTimeInterval(60 * 60)
+        _picked = State(initialValue: Calendar.current.date(
+            bySetting: .second, value: 0, of: start) ?? start)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Snooze until")
+                .font(.headline)
+            DatePicker(
+                "Snooze until",
+                selection: $picked,
+                in: earliest...,
+                displayedComponents: [.date, .hourAndMinute]
+            )
+            .datePickerStyle(.graphical)
+            .labelsHidden()
+            HStack {
+                Button("Cancel", action: close)
+                Spacer()
+                Button("Snooze") {
+                    if actions.snoozeAt(picked) { close() }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!SnoozeChoices.isValidPickedTime(picked, now: Date()))
+            }
+        }
+        .padding(16)
+        .frame(width: 280)
+    }
+}
+
+// MARK: - Nudge cues
+
+private extension View {
+    /// The border that says "this nudged": a few seconds' flash for any item that
+    /// just nudged, and a slow pulse for an escalated Urgent.
+    func nudgeEmphasis(tint: Color, marks: ItemMarks, cornerRadius: CGFloat) -> some View {
+        modifier(NudgeEmphasis(tint: tint, marks: marks, cornerRadius: cornerRadius))
+    }
+}
+
+private struct NudgeEmphasis: ViewModifier {
+    let tint: Color
+    let marks: ItemMarks
+    let cornerRadius: CGFloat
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulseOn = false
+
+    /// With Reduce Motion on, nothing moves: an escalated Urgent gets a steady,
+    /// stronger border, and a flash is a steady border for its few seconds.
+    private var borderOpacity: Double {
+        if marks.escalated { return reduceMotion ? 1 : (pulseOn ? 1 : 0.25) }
+        return marks.flashing ? 1 : 0
+    }
+
+    private var borderWidth: CGFloat {
+        marks.escalated ? (reduceMotion ? 4 : 3) : 3
+    }
+
+    private var animation: Animation? {
+        if reduceMotion { return nil }
+        return marks.escalated
+            ? .easeInOut(duration: 1.1).repeatForever(autoreverses: true)
+            : .easeInOut(duration: 0.4)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .strokeBorder(tint, lineWidth: borderWidth)
+                    .opacity(borderOpacity)
+                    .animation(animation, value: pulseOn)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: marks.flashing)
+                    .allowsHitTesting(false)
+            }
+            .onChange(of: marks.escalated, initial: true) { _, escalated in
+                pulseOn = escalated && !reduceMotion
+            }
     }
 }
 

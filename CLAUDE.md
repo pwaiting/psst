@@ -102,6 +102,8 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
                                  held items and forgives them on return
   NudgeDelivery.swift            Pure DeliveryPlan: one sound per pass, show
                                  panel, highlight, notification drafts
+  NudgeCues.swift                Pure per-item card rules: waiting mark, pulse,
+                                 promoted label, offers Got it (Alert only) / Snooze
   SnoozeChoices.swift            Pure Snooze menu times (15 min, 1 hr, evening
                                  18:00, morning 08:00), DST-safe
   LoginItemPolicy.swift          Pure launch-at-login rules and status mapping
@@ -139,6 +141,7 @@ Psst/
   Alerts/NudgeCoordinator.swift  Wall-clock timer armed from engine.nextWake(),
                                  60 s heartbeat, wake/unlock/clock/zone/day
                                  triggers; runs the engine, carries out the plan
+  Alerts/NudgeHighlights.swift   Items that just nudged (4 s flash); @Observable
   Alerts/NudgeSound.swift        System sounds per SoundCue (Glass, Funk, Sosumi x2)
   Alerts/DebugTimingOverride.swift  NudgeTimings: shipped values, or the DEBUG-only
                                  defaults override (see Build and test)
@@ -251,7 +254,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (203 at the time of writing):
+Run the model tests (211 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -292,14 +295,16 @@ in `docs/milestone-4.md` (do not claim it works until they confirm). Nothing is
 pushed.
 
 **Milestone 5 is in progress.** The plan is `docs/milestone-5.md` (approved;
-read its "Resume here" note first). Steps 0 to 8 are done: the spike, all of
-the pure PsstCore logic (scheduler, NudgeContext, NudgeDelivery, NudgeEngine and
-presence bands, SnoozeChoices, LoginItemPolicy), 195 tests passing. Step 8
-is done in code: the app layer (idle source, coordinator, sound, `alert` log,
-panel `nudge`, DEBUG timing override) now runs the engine, so Alert and Urgent
-items nudge (panel slide-in and sound; no Got it/Snooze UI, highlight or
-notifications yet). **Hand-test checkpoint 1 is pending** (the user runs it; do
-not claim it works). Next after their report: step 9 (panel UI).
+read its "Resume here" note first). Steps 0 to 9 are done in code: the spike,
+all of the pure PsstCore logic (211 tests passing), the app layer that runs it
+(step 8) and the panel UI (step 9: Got it, Snooze… menu and "Pick a time…"
+picker, Urgent without dismiss, flash and pulse, promoted label, "waiting" mark).
+Hand-test checkpoint 1 passed (the user ran it). After it: Alert and Urgent now
+share the presence bands, items due within 10 s share one pass and one sound,
+the slide-in was made visible, and the debug override scales the late tolerance.
+**Hand-test checkpoint 2 is pending** (the user runs it; do not claim the UI
+works). Next after their report: step 10 (notifications), step 12 (launch at
+login), step 13 (docs).
 
 Known minor issues:
 
@@ -321,9 +326,9 @@ Known minor issues:
    tests; awaiting the user's hand-test. Plan and checklist:
    `docs/milestone-4.md`.
 5. Priority tiers live: notifications, sounds, repeats, escalation, Urgent
-   Done/Snooze flow, presence rule, launch at login. In progress: steps 0 to 8
-   done (PsstCore, 195 tests, plus the app layer for nudging); awaiting hand-test
-   checkpoint 1, then step 9 (panel UI). Plan and
+   Done/Snooze flow, presence rule, launch at login. In progress: steps 0 to 9
+   done (PsstCore, 211 tests; nudging and the panel UI); checkpoint 1 passed,
+   awaiting hand-test checkpoint 2, then steps 10, 12 and 13. Plan and
    checklist: `docs/milestone-5.md`.
 6. Morning carryover UI.
 7. Settings: alert intervals, sounds, hotkey.

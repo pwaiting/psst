@@ -94,6 +94,35 @@ public enum InlineEditPolicy {
         endedDeliberately && !psstWasActiveWhenEditStarted
     }
 
+    /// How a request to hand the keyboard back to another app turned out.
+    public enum RestoreOutcome: Equatable, Sendable {
+        /// The other app is in front and Psst's panel no longer has the keyboard.
+        case verified
+        /// The other app is in front, but Psst's panel still claims key status.
+        case panelStillKey
+        /// Psst is still the front app: the request was ignored.
+        case ignored
+        /// A different app is in front: the user moved on, so leave them there.
+        case userMovedOn
+    }
+
+    /// Judges, some moments after asking for focus to go back, whether it did.
+    ///
+    /// "I asked" is not "it happened": the system can silently ignore an
+    /// activation request. Only `.ignored` justifies trying again; retrying when
+    /// `.userMovedOn` would drag the user away from where they chose to go.
+    public static func restoreOutcome(
+        frontmostPID: Int32?,
+        targetPID: Int32,
+        ownPID: Int32,
+        panelIsKey: Bool
+    ) -> RestoreOutcome {
+        guard let front = frontmostPID else { return .ignored }
+        if front == targetPID { return panelIsKey ? .panelStillKey : .verified }
+        if front == ownPID { return .ignored }
+        return .userMovedOn
+    }
+
     /// A short one-line excerpt of an item's text for diagnostic logs. Line
     /// breaks show as "⏎" so wrapped and multi-line text can be told apart.
     public static func logPreview(_ text: String, limit: Int = 60) -> String {

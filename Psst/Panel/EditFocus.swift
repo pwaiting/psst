@@ -187,13 +187,82 @@ enum EditFocus {
         isEditing = false
         previousApp = nil
         openingClickAt = nil
-        var restored = false
+        var restoreRequested = false
         if InlineEditPolicy.shouldRestoreFocus(psstWasActiveWhenEditStarted: startedActive, endedDeliberately: restoreFocus),
            wasActive, let target, !target.isTerminated {
-            target.activate()
-            restored = true
+            requestRestore(to: target)
+            restoreRequested = true
         }
-        PsstLog.edit.notice("edit ended: \(reason, privacy: .public), startedActive=\(startedActive, privacy: .public), restoredFocus=\(restored, privacy: .public), previousApp=\(target?.bundleIdentifier ?? "none", privacy: .public)")
+        // "requested" is all this line can know. The outcome is logged later by
+        // `verifyRestore`, because the system can ignore the request.
+        PsstLog.edit.notice("edit ended: \(reason, privacy: .public), startedActive=\(startedActive, privacy: .public), restoreRequested=\(restoreRequested, privacy: .public), previousApp=\(target?.bundleIdentifier ?? "none", privacy: .public)")
+    }
+
+    // MARK: - Handing the keyboard back
+
+    /// Asks the system to put `target` back in front.
+    ///
+    /// Since macOS 14 activation is cooperative: an app can't simply pull another
+    /// app forward, the active app has to hand activation over. Psst is the
+    /// active app here, so it yields to the target and then activates it on its
+    /// own behalf. A plain `activate()` is silently ignored.
+    private static func requestRestore(to target: NSRunningApplication) {
+        NSApp.yieldActivation(to: target)
+        let accepted = target.activate(from: NSRunningApplication.current, options: [])
+        PsstLog.edit.notice("restore requested: target=\(target.bundleIdentifier ?? "?", privacy: .public) accepted=\(accepted, privacy: .public)")
+        verifyRestore(target, attempt: 1)
+    }
+
+    /// Checks, shortly afterwards, that focus really moved, and says so in the
+    /// log either way. If the request was ignored, tries once more by a
+    /// different route. If the user has gone somewhere else meanwhile, leaves
+    /// them there.
+    private static func verifyRestore(_ target: NSRunningApplication, attempt: Int) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            let front = NSWorkspace.shared.frontmostApplication
+            let panel = NSApp.floatingPanel
+            let outcome = InlineEditPolicy.restoreOutcome(
+                frontmostPID: front?.processIdentifier,
+                targetPID: target.processIdentifier,
+                ownPID: ownPID,
+                panelIsKey: panel?.isKeyWindow ?? false
+            )
+            let frontID = front?.bundleIdentifier ?? "none"
+            let panelKey = panel?.isKeyWindow ?? false
+            switch outcome {
+            case .verified:
+                PsstLog.edit.notice("restore verified: frontmost=\(frontID, privacy: .public) panelKey=\(panelKey, privacy: .public) attempt=\(attempt)")
+            case .panelStillKey:
+                // The target is in front but the panel still thinks it has the
+                // keyboard. Make it let go.
+                panel?.resignKey()
+                PsstLog.edit.notice("restore: target is frontmost but panel was still key; resigned it (attempt=\(attempt))")
+            case .userMovedOn:
+                PsstLog.edit.notice("restore skipped: user moved on to \(frontID, privacy: .public) (attempt=\(attempt))")
+            case .ignored:
+                if attempt == 1 {
+                    PsstLog.edit.notice("restore FAILED: frontmost=\(frontID, privacy: .public) panelKey=\(panelKey, privacy: .public); trying fallback")
+                    openViaWorkspace(target)
+                    verifyRestore(target, attempt: 2)
+                } else {
+                    PsstLog.edit.notice("restore FAILED after fallback: frontmost=\(frontID, privacy: .public) panelKey=\(panelKey, privacy: .public)")
+                }
+            }
+        }
+    }
+
+    /// Fallback: ask Launch Services to bring the app forward, which doesn't
+    /// depend on Psst's own activation state.
+    private static func openViaWorkspace(_ target: NSRunningApplication) {
+        guard let url = target.bundleURL else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
+            if let error {
+                PsstLog.edit.notice("restore fallback error: \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 
     // MARK: - Blank clicks

@@ -117,6 +117,13 @@ Notes on the panel:
   `ActivationHistory` fed by `NSWorkspace.didActivateApplicationNotification`
   (`EditFocus.startTracking()` at launch), not from `frontmostApplication`,
   which lags and may already say Psst by the time the tap handler runs.
+- Handing focus back uses macOS 14 cooperative activation:
+  `NSApp.yieldActivation(to:)` then `target.activate(from: .current)`. A plain
+  `activate()` is silently ignored. "edit ended ... restoreRequested=true" only
+  means the call was made; ~250ms later `verifyRestore` logs "restore verified",
+  "restore FAILED" (then retries once via `NSWorkspace.openApplication`), or
+  "restore skipped: user moved on" (never retried). Judged by
+  `InlineEditPolicy.restoreOutcome`.
   the tap handler runs. Losing first responder ends the edit
   (synchronously), so deliberate ends (blank click) go through
   `EditFocus.endDeliberately`. `EditFocus.openEdits` keeps a hand-off between
@@ -140,7 +147,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (63 at the time of writing):
+Run the model tests (66 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -168,9 +175,10 @@ Urgent item). Commit 4bfbe01 replaced the SwiftUI TextField with
 an NSTextView editor; 772ad59 fixed double-click while Psst is already active
 (start on mouseDown, blank-click rule). The user confirmed: wrapped 5-7 line
 items edit correctly, from single or double click, Esc/Return/blank click fine,
-one edit at a time, and opening from TextEdit works. Still failing at 772ad59:
-returning focus to TextEdit after an edit begun from TextEdit (startedActive
-was read after activation). Fixed by the inactive-click rule above;
+one edit at a time, and opening from TextEdit works. At 2499a6a the app correctly detected
+that an edit began from TextEdit and which app to return to, but the
+activation request had no effect (cooperative activation, above). Fixed with
+yield + `activate(from:)`, verification logging and a fallback;
 **awaiting the user's hand-test of C1-C3** (open from TextEdit, then Return,
 then blank click, each returning focus to TextEdit), then milestone 4.
 

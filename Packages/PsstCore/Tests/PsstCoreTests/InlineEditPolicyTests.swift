@@ -161,6 +161,29 @@ import Testing
     @Test func endingByTheUserSwitchingAwayNeverRestoresEvenFromAnotherApp() {
         #expect(!InlineEditPolicy.shouldRestoreFocus(psstWasActiveWhenEditStarted: false, endedDeliberately: false))
     }
+
+    // MARK: - Verifying a restore
+
+    private func outcome(front: Int32?, panelKey: Bool = false) -> InlineEditPolicy.RestoreOutcome {
+        InlineEditPolicy.restoreOutcome(frontmostPID: front, targetPID: 100, ownPID: 999, panelIsKey: panelKey)
+    }
+
+    @Test func restoreIsVerifiedOnlyWhenTheTargetIsFrontAndThePanelLetGo() {
+        #expect(outcome(front: 100) == .verified)
+        #expect(outcome(front: 100, panelKey: true) == .panelStillKey)
+    }
+
+    @Test func aRestoreThatLeavesPsstInFrontIsReportedAsIgnored() {
+        // The failure seen in testing: the call was made, nothing happened.
+        #expect(outcome(front: 999) == .ignored)
+        #expect(outcome(front: 999, panelKey: true) == .ignored)
+        #expect(outcome(front: nil) == .ignored)
+    }
+
+    @Test func aDifferentAppInFrontMeansTheUserMovedOn() {
+        // Retrying here would yank the user back from where they went.
+        #expect(outcome(front: 555) == .userMovedOn)
+    }
 }
 
 @Suite struct ActivationHistoryTests {

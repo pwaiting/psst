@@ -37,6 +37,10 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
   osascript/System Events, CGEvent, cliclick, computer-use clicking, etc.). A
   past session leaked keystrokes into the user's terminal. Verify with unit
   tests and logs only.
+- **AppleScript, `osascript`, System Events, and any UI scripting or
+  accessibility automation count as synthetic input and are forbidden**, even
+  for "just reading" state (for example listing login items). Use APIs, logs
+  and files instead.
 - The user does UI checks by hand. Give them a short checklist after a UI
   change; don't claim a UI fix works until they've confirmed it.
 - The user's shell is **fish**: give shell commands fish-compatible, one per

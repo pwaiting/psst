@@ -154,8 +154,10 @@ import Testing
     @Test func renameKeepsEverythingElse() throws {
         let store = try makeStore()
         let item = try #require(store.add(title: "a", priority: .urgent))
+        advance(minutes: 10)
         store.processDueNudges()
         let before = try #require(store.item(id: item.id))
+        #expect(before.lastNudgedAt != nil)
         store.rename(item.id, to: "b")
         var expected = before
         expected.title = "b"
@@ -212,32 +214,149 @@ import Testing
         let storage = InMemoryItemStorage()
         let store = try makeStore(storage)
         store.add(title: "x", priority: .alert)
-        store.processDueNudges()
-        #expect(storage.saved?.items.first?.lastNudgedAt != nil)
+        #expect(store.processDueNudges().isEmpty, "capture is a silent confirmation, not a nudge")
+        advance(minutes: 30)
+        #expect(store.processDueNudges().count == 1)
+        #expect(storage.saved?.items.first?.lastNudgedAt == current)
     }
 
-    @Test func escalationHappensThroughTheStore() throws {
+    /// Runs `count` nudges at `interval` minutes apart (the first one interval after now).
+    func nudgeRepeatedly(_ store: ItemStore, count: Int, every interval: Double) {
+        for _ in 0..<count {
+            advance(minutes: interval)
+            store.processDueNudges()
+        }
+    }
+
+    @Test func promotionHappensThroughTheStore() throws {
         let store = try makeStore()
         let item = try #require(store.add(title: "x", priority: .alert))
-        for _ in 0..<4 {
-            store.processDueNudges()
-            advance(minutes: 30)
-        }
+        nudgeRepeatedly(store, count: 3, every: 30)
+        #expect(store.item(id: item.id)?.priority == .alert)
+        nudgeRepeatedly(store, count: 1, every: 30)
         #expect(store.item(id: item.id)?.priority == .urgent)
+        #expect(store.item(id: item.id)?.ignoredNudges == 0)
     }
 
     @Test func changingPriorityResetsIgnoreCount() throws {
         let store = try makeStore()
         let item = try #require(store.add(title: "x", priority: .alert))
-        for _ in 0..<3 {
-            store.processDueNudges()
-            advance(minutes: 30)
-        }
+        nudgeRepeatedly(store, count: 3, every: 30)
         #expect(store.item(id: item.id)?.ignoredNudges == 2)
         store.setPriority(item.id, to: .alert)  // no change, no reset
         #expect(store.item(id: item.id)?.ignoredNudges == 2)
         store.setPriority(item.id, to: .normal)
         #expect(store.item(id: item.id)?.ignoredNudges == 0)
+    }
+
+    // MARK: - Got it, Snooze, Undo and priority changes
+
+    @Test func gotItQuietsTheMarkButNeverResetsTheCount() throws {
+        let store = try makeStore()
+        let item = try #require(store.add(title: "x", priority: .alert))
+        nudgeRepeatedly(store, count: 2, every: 30)
+        #expect(store.item(id: item.id)?.showsAwaitingMark == true)
+        #expect(store.item(id: item.id)?.ignoredNudges == 1)
+
+        store.gotIt(item.id)
+        let quieted = try #require(store.item(id: item.id))
+        #expect(quieted.showsAwaitingMark == false)
+        #expect(quieted.ignoredNudges == 1, "Got it doesn't answer the nudge")
+        #expect(quieted.awaitingAcknowledgement)
+        #expect(quieted.gotItAt == current)
+    }
+
+    @Test func pressingGotItOnEveryNudgeStillPromotesTheAlert() throws {
+        let storage = InMemoryItemStorage()
+        let store = try makeStore(storage)
+        let item = try #require(store.add(title: "x", priority: .alert))
+        for _ in 0..<4 {
+            advance(minutes: 30)
+            store.processDueNudges()
+            store.gotIt(item.id)
+        }
+        #expect(store.item(id: item.id)?.priority == .urgent)
+        #expect(storage.saved?.items.first?.priority == .urgent)
+    }
+
+    @Test func gotItDoesNothingForUrgentNormalOrUnnudgedItems() throws {
+        let storage = InMemoryItemStorage()
+        let store = try makeStore(storage)
+        let urgent = try #require(store.add(title: "u", priority: .urgent))
+        let normal = try #require(store.add(title: "n"))
+        let fresh = try #require(store.add(title: "a", priority: .alert))
+        advance(minutes: 10)
+        store.processDueNudges()  // only the Urgent is due
+
+        let before = storage.saved
+        for id in [urgent.id, normal.id, fresh.id] { store.gotIt(id) }
+        #expect(store.item(id: urgent.id)?.gotItAt == nil)
+        #expect(store.item(id: urgent.id)?.showsAwaitingMark == true, "no one-click dismiss")
+        #expect(store.item(id: normal.id)?.gotItAt == nil)
+        #expect(store.item(id: fresh.id)?.gotItAt == nil)
+        #expect(storage.saved == before, "a no-op must not even write")
+    }
+
+    @Test func snoozeResetsEscalationAndKeepsAPromotedAlertUrgent() throws {
+        let store = try makeStore()
+        let item = try #require(store.add(title: "x", priority: .alert))
+        nudgeRepeatedly(store, count: 4, every: 30)  // promoted at the 4th
+        nudgeRepeatedly(store, count: 3, every: 10)  // three ignored Urgent nudges
+        let escalated = try #require(store.item(id: item.id))
+        #expect(escalated.priority == .urgent)
+        #expect(NudgeScheduler.intensity(for: escalated, settings: store.settings) == .escalated)
+
+        try store.snooze(item.id, until: current.addingTimeInterval(3600))
+        let snoozed = try #require(store.item(id: item.id))
+        #expect(snoozed.priority == .urgent, "a snooze never reverts a promotion")
+        #expect(snoozed.ignoredNudges == 0)
+        #expect(NudgeScheduler.intensity(for: snoozed, settings: store.settings) == .standard)
+    }
+
+    @Test func raisingAnOldItemsPriorityStartsAFreshClock() throws {
+        let store = try makeStore()
+        let item = try #require(store.add(title: "old thought"))
+        advance(days: 3)
+        store.setPriority(item.id, to: .alert)
+        #expect(store.processDueNudges().isEmpty, "no instant nudge for a three-day-old item")
+        advance(minutes: 29)
+        #expect(store.processDueNudges().isEmpty)
+        advance(minutes: 1)
+        #expect(store.processDueNudges().count == 1)
+    }
+
+    @Test func undoStartsAFreshClockAndClearsTheCount() throws {
+        let store = try makeStore()
+        let item = try #require(store.add(title: "x", priority: .urgent))
+        nudgeRepeatedly(store, count: 3, every: 10)
+        #expect(store.item(id: item.id)?.ignoredNudges == 2)
+        advance(minutes: 120)
+        store.complete(item.id)
+        advance(minutes: 5)
+        store.reopen(item.id)
+
+        let reopened = try #require(store.item(id: item.id))
+        #expect(reopened.ignoredNudges == 0)
+        #expect(reopened.awaitingAcknowledgement == false)
+        #expect(store.processDueNudges().isEmpty, "no nudge the instant Undo brings it back")
+        advance(minutes: 10)
+        #expect(store.processDueNudges().count == 1)
+    }
+
+    @Test func aBackwardsClockChangeIsRepairedAndSaved() throws {
+        let storage = InMemoryItemStorage()
+        let store = try makeStore(storage)
+        _ = try #require(store.add(title: "x", priority: .alert))
+        advance(minutes: 30)
+        #expect(store.processDueNudges().count == 1)
+
+        advance(minutes: -60)  // the user set the clock back an hour
+        #expect(store.processDueNudges().isEmpty)
+        #expect(storage.saved?.items.first?.lastNudgedAt == current, "the repair is saved")
+        advance(minutes: 29)
+        #expect(store.processDueNudges().isEmpty)
+        advance(minutes: 1)
+        #expect(store.processDueNudges().count == 1)
     }
 
     // MARK: - Morning carryover

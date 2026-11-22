@@ -106,10 +106,14 @@ public final class ItemStore {
 
     /// Brings a done or dropped item back, for undoing an accidental Done.
     public func reopen(_ id: PsstItem.ID) {
+        let time = now()
         mutate(id) { item in
             guard item.status != .active else { return }
             item.status = .active
             item.resolvedAt = nil
+            // Undo starts a fresh repeat clock: no nudge the instant it returns.
+            NudgeScheduler.answer(&item)
+            NudgeScheduler.startClock(&item, at: time)
         }
     }
 
@@ -127,18 +131,28 @@ public final class ItemStore {
         return true
     }
 
+    /// Changing priority is an answer (it clears the ignore count) and, when the
+    /// new priority nudges, starts a fresh repeat clock.
     public func setPriority(_ id: PsstItem.ID, to priority: Priority) {
+        let time = now()
         mutate(id) { item in
             guard item.priority != priority else { return }
             item.priority = priority
             item.escalatedAt = nil
-            NudgeScheduler.acknowledge(&item)
+            NudgeScheduler.answer(&item)
+            if priority != .normal { NudgeScheduler.startClock(&item, at: time) }
         }
     }
 
-    /// The user has seen the nudge. The item waits for its next repeat.
-    public func acknowledge(_ id: PsstItem.ID) {
-        mutate(id) { NudgeScheduler.acknowledge(&$0) }
+    /// "Got it" on an Alert: quiets the nudge in view until the next repeat. It
+    /// does NOT reset the ignore count, so an Alert that is "got it" every time
+    /// is still promoted. Does nothing for Urgent items (no one-click dismiss),
+    /// Normal items, or an item with no unanswered nudge.
+    public func gotIt(_ id: PsstItem.ID) {
+        guard let item = item(id: id), item.isActive, item.priority == .alert,
+              item.awaitingAcknowledgement else { return }
+        let time = now()
+        mutate(id) { $0.gotItAt = time }
     }
 
     /// Hides the item until `time`, then nudges again. The time is required:
@@ -147,7 +161,7 @@ public final class ItemStore {
         guard time > now() else { throw SnoozeError.timeNotInFuture }
         mutate(id) { item in
             item.snoozedUntil = time
-            NudgeScheduler.acknowledge(&item)
+            NudgeScheduler.answer(&item)
         }
     }
 
@@ -163,8 +177,10 @@ public final class ItemStore {
     /// and on launch.
     @discardableResult
     public func processDueNudges() -> [Nudge] {
-        let nudges = NudgeScheduler.process(&items, now: now(), settings: settings)
-        if !nudges.isEmpty { persist() }
+        let current = now()
+        let repaired = NudgeScheduler.repairClocks(&items, now: current)
+        let nudges = NudgeScheduler.process(&items, now: current, settings: settings)
+        if repaired || !nudges.isEmpty { persist() }
         return nudges
     }
 
@@ -203,7 +219,7 @@ public final class ItemStore {
             item.status = status
             item.resolvedAt = time
             item.snoozedUntil = nil
-            NudgeScheduler.acknowledge(&item)
+            NudgeScheduler.answer(&item)
         }
     }
 

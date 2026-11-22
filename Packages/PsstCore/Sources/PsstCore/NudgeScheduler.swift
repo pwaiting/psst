@@ -1,22 +1,29 @@
 import Foundation
 
-/// User-configurable timing for nudges.
+/// User-configurable timing for nudges. Defaults live here until Settings (M7).
 public struct NudgeSettings: Codable, Equatable, Sendable {
     /// Seconds between repeats of an Alert item.
     public var alertInterval: TimeInterval
     /// Seconds between repeats of an Urgent item.
     public var urgentInterval: TimeInterval
-    /// How many ignored nudges promote an Alert to Urgent.
+    /// How many ignored nudges promote an Alert to Urgent, and how many escalate
+    /// an Urgent (louder sound, pulse).
     public var escalationThreshold: Int
+    /// A nudge delivered more than this long after it was due is "late": the
+    /// Mac was asleep, Psst wasn't running, or it was held. A late nudge is
+    /// delivered once but never counts the previous nudge as ignored.
+    public var lateTolerance: TimeInterval
 
     public init(
         alertInterval: TimeInterval = 30 * 60,
         urgentInterval: TimeInterval = 10 * 60,
-        escalationThreshold: Int = 3
+        escalationThreshold: Int = 3,
+        lateTolerance: TimeInterval = 120
     ) {
         self.alertInterval = alertInterval
         self.urgentInterval = urgentInterval
         self.escalationThreshold = escalationThreshold
+        self.lateTolerance = lateTolerance
     }
 
     func interval(for priority: Priority) -> TimeInterval? {
@@ -28,13 +35,28 @@ public struct NudgeSettings: Codable, Equatable, Sendable {
     }
 }
 
+/// How loud and insistent an Urgent nudge is. Alerts are always standard.
+public enum NudgeIntensity: Int, Comparable, Sendable {
+    case standard
+    /// An Urgent item that has been ignored `escalationThreshold` times:
+    /// louder sound, and the item pulses.
+    case escalated
+
+    public static func < (lhs: NudgeIntensity, rhs: NudgeIntensity) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
 /// An instruction to the app layer: make some noise about this item.
 public struct Nudge: Equatable, Sendable {
     public let itemID: PsstItem.ID
-    /// The item's priority at the moment of the nudge (after any escalation).
+    /// The item's priority at the moment of the nudge (after any promotion).
     public let priority: Priority
+    public let intensity: NudgeIntensity
     /// True if this nudge is the one that promoted an Alert to Urgent.
-    public let escalated: Bool
+    public let promoted: Bool
+    /// True if the nudge came later than `lateTolerance` after it was due.
+    public let wasLate: Bool
 }
 
 /// Pure nudge logic. Holds no state and never reads the clock: callers pass
@@ -42,13 +64,18 @@ public struct Nudge: Equatable, Sendable {
 ///
 /// Rules:
 /// - Normal items are never nudged.
-/// - Alert and Urgent items nudge as soon as they are due, then repeat at their
-///   interval until the user responds.
+/// - The repeat clock starts at capture (capture itself is a silent
+///   confirmation, not a nudge), so the first nudge is one interval later. A
+///   snooze nudges when it ends, then repeats from that nudge.
 /// - A nudge that is still unanswered when the next one is due counts as
-///   ignored. Reaching the threshold promotes an Alert to Urgent.
-/// - Responding (acknowledge, snooze, priority change) clears the ignore count.
-/// - A long gap (the Mac asleep) produces one nudge, not a backlog, and does
-///   not count as ignoring anything.
+///   ignored. An Alert ignored `escalationThreshold` times is promoted to
+///   Urgent (and its count restarts). An Urgent ignored that many times is
+///   escalated: its nudges become louder and the item pulses.
+/// - Only an answer (Done, Snooze, priority change) clears the ignore count.
+///   "Got it" quiets the nudge in view but does not.
+/// - A late nudge (the Mac slept, Psst wasn't running) is delivered once and
+///   doesn't count anything as ignored; the next one is a full interval later,
+///   so a gap never produces a backlog or a burst.
 public enum NudgeScheduler {
 
     /// When this item next needs a nudge, or nil if it never will.
@@ -62,12 +89,19 @@ public enum NudgeScheduler {
         if let last = item.lastNudgedAt {
             return last.addingTimeInterval(interval)
         }
-        return item.createdAt
+        return item.createdAt.addingTimeInterval(interval)
     }
 
     /// The earliest time any item needs a nudge. Use it to arm a single timer.
     public static func nextDueDate(for items: [PsstItem], settings: NudgeSettings) -> Date? {
         items.compactMap { nextDueDate(for: $0, settings: settings) }.min()
+    }
+
+    /// Whether this item's nudges are currently louder and pulsing.
+    public static func intensity(for item: PsstItem, settings: NudgeSettings) -> NudgeIntensity {
+        item.priority == .urgent && item.ignoredNudges >= settings.escalationThreshold
+            ? .escalated
+            : .standard
     }
 
     /// Applies a nudge to the item if it is due, mutating its bookkeeping.
@@ -80,22 +114,29 @@ public enum NudgeScheduler {
             return nil
         }
 
-        if item.awaitingAcknowledgement {
+        let late = now.timeIntervalSince(due) > settings.lateTolerance
+        if item.awaitingAcknowledgement, !late {
             item.ignoredNudges += 1
         }
 
-        var escalated = false
+        var promoted = false
         if item.priority == .alert, item.ignoredNudges >= settings.escalationThreshold {
             item.priority = .urgent
             item.escalatedAt = now
             item.ignoredNudges = 0
-            escalated = true
+            promoted = true
         }
 
         item.lastNudgedAt = now
         item.snoozedUntil = nil
         item.awaitingAcknowledgement = true
-        return Nudge(itemID: item.id, priority: item.priority, escalated: escalated)
+        return Nudge(
+            itemID: item.id,
+            priority: item.priority,
+            intensity: intensity(for: item, settings: settings),
+            promoted: promoted,
+            wasLate: late
+        )
     }
 
     /// Applies every due nudge. Returns them most urgent first.
@@ -110,12 +151,44 @@ public enum NudgeScheduler {
                 nudges.append(nudge)
             }
         }
-        return nudges.sorted { $0.priority > $1.priority }
+        return nudges.sorted {
+            if $0.priority != $1.priority { return $0.priority > $1.priority }
+            return $0.intensity > $1.intensity
+        }
     }
 
-    /// The user has seen the nudge ("Got it"). The item waits for its next repeat.
-    public static func acknowledge(_ item: inout PsstItem) {
+    /// Repairs repeat clocks after the system clock was set backwards: a
+    /// `lastNudgedAt` in the future (or a capture time in the future for an item
+    /// never nudged) becomes "now", so the item repeats one interval after the
+    /// change rather than staying silent until the old time comes round again.
+    /// Returns true if anything changed. Call before processing.
+    @discardableResult
+    public static func repairClocks(_ items: inout [PsstItem], now: Date) -> Bool {
+        var changed = false
+        for index in items.indices {
+            if let last = items[index].lastNudgedAt, last > now {
+                items[index].lastNudgedAt = now
+                changed = true
+            } else if items[index].lastNudgedAt == nil, items[index].createdAt > now {
+                items[index].lastNudgedAt = now
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    /// The user answered (Done, Snooze, or a priority change): the ignore count
+    /// restarts. Deliberately not public: the only ways to reach it are the
+    /// store's Done, Snooze and `setPriority`. "Got it" is a different, weaker
+    /// thing (`ItemStore.gotIt`) and never calls this.
+    static func answer(_ item: inout PsstItem) {
         item.awaitingAcknowledgement = false
         item.ignoredNudges = 0
+        item.gotItAt = nil
+    }
+
+    /// Starts a fresh repeat clock at `now` without a nudge.
+    static func startClock(_ item: inout PsstItem, at now: Date) {
+        item.lastNudgedAt = now
     }
 }

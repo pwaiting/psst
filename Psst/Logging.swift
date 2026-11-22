@@ -12,4 +12,8 @@ enum PsstLog {
 
     /// Quick capture. Records lengths and priority only, never the text.
     static let capture = Logger(subsystem: "com.pwaiting.Psst", category: "capture")
+
+    /// Nudges: timer, triggers, presence holds, delivery. Item ids and
+    /// priorities only, never item text.
+    static let alert = Logger(subsystem: "com.pwaiting.Psst", category: "alert")
 }

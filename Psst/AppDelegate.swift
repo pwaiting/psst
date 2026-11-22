@@ -11,16 +11,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var panelController: PanelController?
     private(set) var captureController: CaptureController?
     private var startupError: Error?
+    /// Shipped timings, or the DEBUG-only `defaults` override.
+    private let timings = NudgeTimings.load()
+    private var nudgeCoordinator: NudgeCoordinator?
 
     override init() {
         do {
             let url = try FileItemStorage.defaultFileURL()
-            store = try ItemStore(storage: FileItemStorage(fileURL: url))
+            store = try ItemStore(storage: FileItemStorage(fileURL: url), settings: timings.settings)
         } catch {
             // The app quits right after launch (see below), so this empty
             // placeholder is never used to capture anything.
             startupError = error
-            store = try! ItemStore(storage: InMemoryItemStorage())
+            store = try! ItemStore(storage: InMemoryItemStorage(), settings: timings.settings)
         }
         quickCapture = QuickCapture(store: store, draftStorage: Self.makeDraftStorage())
         super.init()
@@ -67,6 +70,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Always show the panel on launch: the menu bar icon can end up hidden
         // behind the notch, so the panel must be reachable without it.
         controller.show()
+
+        // Last, so an overdue item gets its one nudge on top of a panel that is
+        // already up. Decisions live in PsstCore; this just runs them.
+        let engine = NudgeEngine(store: store, idleSource: SystemIdleSource(), policy: timings.presence)
+        let coordinator = NudgeCoordinator(store: store, engine: engine, panel: controller)
+        nudgeCoordinator = coordinator
+        coordinator.start()
     }
 
     /// Psst is launched again while already running (Spotlight, Finder, Dock).

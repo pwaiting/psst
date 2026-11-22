@@ -73,6 +73,18 @@ final class PanelController {
         }
     }
 
+    /// A nudge: slides the panel in if it is hidden, otherwise brings it to the
+    /// front. Never activates Psst and never takes the keyboard, so an inline
+    /// edit or the capture box in progress is undisturbed (`orderFrontRegardless`
+    /// doesn't change which window is key).
+    ///
+    /// `highlight` lists the nudged items. Showing them (flash, pulse) is
+    /// milestone 5 step 9; for now they are only logged, as a count.
+    func nudge(highlight: [PsstItem.ID]) {
+        PsstLog.alert.notice("panel nudge: visible=\(self.panel.isVisible, privacy: .public) key=\(self.panel.isKeyWindow, privacy: .public) items=\(highlight.count)")
+        slideIn()
+    }
+
     // MARK: - Positioning
 
     private func moveToDefaultPosition() {

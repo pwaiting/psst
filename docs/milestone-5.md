@@ -2,11 +2,14 @@
 
 Status: **plan approved. Step 0 (spike) done and accepted; results below under
 "Step 0 results". Steps 1 to 7 (all of PsstCore) are done, one commit each, 195
-tests passing; step 8 onward waits for the user's go-ahead.** Nothing is pushed.
+tests passing. Step 8 (app layer) is done in code and waits for hand-test
+checkpoint 1; step 9 onward waits for the user's report.** Nothing is pushed.
 
 ## Resume here
 
-**Next = step 8**, and it ends at **hand-test checkpoint 1**. State at this note:
+**Step 8 is built (see "As built" below). Next = the user's hand-test checkpoint
+1, then step 9 only after they report back.** The original step 8 brief, for
+reference:
 
 - Steps 0 to 7 are done and committed (`git log` shows one commit per step).
   PsstCore has 195 tests, all passing. The app target builds and is unchanged
@@ -27,6 +30,24 @@ tests passing; step 8 onward waits for the user's go-ahead.** Nothing is pushed.
 - Rules that still apply: no synthetic input (including AppleScript and System
   Events), no item text in logs, never take keyboard focus from a nudge, don't
   push, one commit per step, tests passing at each.
+
+### Step 8 as built
+
+- Files in `Psst/Alerts/`: `SystemIdleSource`, `NudgeCoordinator`, `NudgeSound`,
+  `DebugTimingOverride` (`NudgeTimings`). `PsstLog.alert`. `PanelController.nudge`.
+  Wired in `AppDelegate` (the coordinator starts last in launch).
+- Sounds: Alert Glass (0.7), Urgent Funk (0.9), escalated Sosumi twice (1.0).
+- `PanelController.nudge(highlight:)` slides in or fronts the panel without
+  activating. The highlight ids are only logged (a count) until step 9 draws them.
+- Debug override: `defaults` keys `PsstDebugAlertInterval`,
+  `PsstDebugUrgentInterval`, `PsstDebugAlertIdleThreshold`,
+  `PsstDebugUrgentIdleThreshold` (seconds, DEBUG builds only, read at launch).
+  `lateTolerance` is not overridden (120 s), so with short intervals a nudge is
+  only "late" after a real gap such as sleep or quit.
+- The `alert` log records the held set only when it changes, and timer/heartbeat
+  runs that deliver nothing are not logged, so the 10 s presence poll isn't noisy.
+- Not logged (the plan listed it): per-nudge "seconds late". `Nudge` doesn't carry
+  it; the coordinator logs `wasLate`, and "timer fired Ns late" for timer lag.
 
 ## What changed in the second revision
 

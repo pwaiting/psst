@@ -133,8 +133,16 @@ Psst/
   Views/PanelView.swift          SwiftUI panel, EditableTitle
   Views/InlineTextEditor.swift   NSTextView-based multi-line editor (owns focus,
                                  caret and height; replaced SwiftUI TextField)
-  Logging.swift                  Shared Loggers (PsstLog.panel / .edit / .capture;
-                                 PLANNED for M5: .alert and .lifecycle)
+  Alerts/SystemIdleSource.swift  IdleSource over CGEventSource idle time and the
+                                 CGSession lock key (fails open)
+  Alerts/NudgeCoordinator.swift  Wall-clock timer armed from engine.nextWake(),
+                                 60 s heartbeat, wake/unlock/clock/zone/day
+                                 triggers; runs the engine, carries out the plan
+  Alerts/NudgeSound.swift        System sounds per SoundCue (Glass, Funk, Sosumi x2)
+  Alerts/DebugTimingOverride.swift  NudgeTimings: shipped values, or the DEBUG-only
+                                 defaults override (see Build and test)
+  Logging.swift                  Shared Loggers (PsstLog.panel / .edit / .capture /
+                                 .alert; PLANNED for M5: .lifecycle)
   Views/PriorityStyle.swift      Colours per priority (adaptive)
 ```
 
@@ -249,13 +257,25 @@ cd Packages/PsstCore; and swift test
 ```
 
 Read the app's logs (subsystem `com.pwaiting.Psst`; categories `appearance`,
-`panel`, `edit`, `capture`; milestone 5 adds `alert` and `lifecycle`, not yet
+`panel`, `edit`, `capture`, `alert`; milestone 5 will add `lifecycle`, not yet
 implemented). Log at `notice` level or above so entries are persisted
 (`debug`/`info` entries are not kept). Example:
 
 ```sh
 /usr/bin/log show --last 10m --predicate 'subsystem == "com.pwaiting.Psst" AND category == "edit"'
 ```
+
+DEBUG builds only: shorten the nudge timings for hand-testing (read at launch,
+so quit and relaunch Psst after changing them; each key is seconds, all
+optional):
+
+```sh
+defaults write com.pwaiting.Psst PsstDebugAlertInterval -float 60
+```
+
+Other keys: `PsstDebugUrgentInterval`, `PsstDebugAlertIdleThreshold`,
+`PsstDebugUrgentIdleThreshold`. Clear one with `defaults delete com.pwaiting.Psst
+<key>`. Launch logs one `alert` line saying whether an override is in effect.
 
 Logs must not contain item text (or draft text): log lengths and priorities
 only. The temporary item-text excerpts in the `edit` log were removed in
@@ -270,12 +290,14 @@ in `docs/milestone-4.md` (do not claim it works until they confirm). Nothing is
 pushed.
 
 **Milestone 5 is in progress.** The plan is `docs/milestone-5.md` (approved;
-read its "Resume here" note first). Steps 0 to 7 are done: the spike, and all of
+read its "Resume here" note first). Steps 0 to 8 are done: the spike, all of
 the pure PsstCore logic (scheduler, NudgeContext, NudgeDelivery, NudgeEngine and
-presence bands, SnoozeChoices, LoginItemPolicy), 195 tests passing. Nothing in
-the app target uses it yet, so the running app behaves as in milestone 4. Next:
-step 8 (idle source, coordinator, sound, `alert` log, debug override), ending at
-hand-test checkpoint 1.
+presence bands, SnoozeChoices, LoginItemPolicy), 195 tests passing. Step 8
+is done in code: the app layer (idle source, coordinator, sound, `alert` log,
+panel `nudge`, DEBUG timing override) now runs the engine, so Alert and Urgent
+items nudge (panel slide-in and sound; no Got it/Snooze UI, highlight or
+notifications yet). **Hand-test checkpoint 1 is pending** (the user runs it; do
+not claim it works). Next after their report: step 9 (panel UI).
 
 Known minor issues:
 
@@ -297,8 +319,9 @@ Known minor issues:
    tests; awaiting the user's hand-test. Plan and checklist:
    `docs/milestone-4.md`.
 5. Priority tiers live: notifications, sounds, repeats, escalation, Urgent
-   Done/Snooze flow, presence rule, launch at login. In progress: steps 0 to 7
-   (PsstCore, 195 tests) done; app layer (step 8 on) next. Plan and
+   Done/Snooze flow, presence rule, launch at login. In progress: steps 0 to 8
+   done (PsstCore, 195 tests, plus the app layer for nudging); awaiting hand-test
+   checkpoint 1, then step 9 (panel UI). Plan and
    checklist: `docs/milestone-5.md`.
 6. Morning carryover UI.
 7. Settings: alert intervals, sounds, hotkey.

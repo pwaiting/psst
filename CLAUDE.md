@@ -1,0 +1,151 @@
+# Psst: notes for Claude
+
+Read this first. Keep it current: update the Status and Milestones sections at
+the end of every milestone, in the same commit as the milestone's last change.
+
+## What Psst is
+
+A free, open-source macOS app for people with ADHD. Writing a task down feels
+like doing it, but nothing reminds you, so Psst actively interrupts ("tap on
+the shoulder"). Menu-bar app (LSUIElement, bell icon) with a floating panel.
+
+- Swift + SwiftUI, macOS 14+, Xcode 26+ (KeyboardShortcuts 3.x needs it).
+- XcodeGen: `project.yml` is the source of truth; `Psst.xcodeproj` is
+  gitignored and generated.
+- Model layer in `Packages/PsstCore`: no UI imports (no SwiftUI, AppKit,
+  UserNotifications), so a future iPhone app can reuse it. Anything
+  time-dependent takes an injected clock.
+- The model type is `PsstItem`, not `Task` (collides with Swift concurrency).
+- Global hotkey: sindresorhus/KeyboardShortcuts 3.x.
+- Repo: https://github.com/pwaiting/psst. **Nothing is pushed yet. Do not push
+  until the user says so.**
+
+Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
+
+## Principle #1: never lose a captured thought
+
+- Atomic JSON saves on every change; rolling `.bak`.
+- An unreadable data file is renamed aside, never overwritten.
+- Done and Drop set `status`; they never delete. `rename` rejects blank text.
+- Data file: `~/Library/Application Support/Psst/items.json`.
+- Anything that could drop, overwrite or silently discard an item needs a very
+  good reason, and a test showing nothing is lost on failure.
+
+## Hard rules
+
+- **Never send synthetic keystrokes or mouse events system-wide** (no
+  osascript/System Events, CGEvent, cliclick, computer-use clicking, etc.). A
+  past session leaked keystrokes into the user's terminal. Verify with unit
+  tests and logs only.
+- The user does UI checks by hand. Give them a short checklist after a UI
+  change; don't claim a UI fix works until they've confirmed it.
+- The user's shell is **fish**: give shell commands fish-compatible, one per
+  code block.
+- Don't push to GitHub unless asked. Small focused commits; build and run
+  after each fix or milestone.
+- Don't commit secrets or `.claude/settings.local.json`.
+
+## Approved behaviour
+
+- **Priority tiers.** Normal: colour only. Alert: chime, slide-in, repeats
+  (default 30 min). Urgent: louder, red, repeats (default 10 min), Done or
+  Snooze-to-a-chosen-time, no one-click dismiss. An Alert ignored 3 times
+  becomes Urgent; Mac sleep doesn't count as ignoring. Snooze always means
+  choosing a time.
+- **Morning carryover.** Keep (re-offered each morning), Drop, Later (= snooze
+  to a chosen time).
+- **Undo.** A 10-second Undo bar after Done.
+- **Inline editing.** Single or double click on item text starts an edit.
+  Return or a blank click saves; Esc cancels; blank edits are rejected. Focus
+  returns to the previous app only when the user ends an edit deliberately
+  (Return, Esc, blank click), never when the edit ends because they switched
+  apps.
+- **Appearance.** Panel follows the system appearance (dark mode confirmed).
+- **Lifecycle.** Relaunching the app brings the panel to front. Closing the
+  panel hides it. Quit only from the bell menu.
+
+## Architecture
+
+```
+project.yml                      XcodeGen definition (app target "Psst")
+Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
+  PsstItem.swift                 PsstItem, Priority, Status
+  ItemStore.swift                @MainActor @Observable source of truth; every
+                                 mutation persists synchronously
+  Persistence.swift              ItemStorage, FileItemStorage (atomic + .bak),
+                                 InMemoryItemStorage (tests)
+  NudgeScheduler.swift           Pure repeat/escalation logic, NudgeSettings
+Psst/
+  PsstApp.swift                  MenuBarExtra (bell) with temporary test menu
+  AppDelegate.swift              Owns store + PanelController; startup errors
+  Panel/FloatingPanel.swift      Non-activating, floating, all-Spaces NSPanel
+  Panel/PanelController.swift    Show / bring to front / slide in / on-screen
+  Views/PanelView.swift          SwiftUI panel, EditableTitle, EditFocus
+  Views/PriorityStyle.swift      Colours per priority (adaptive)
+```
+
+Notes on the panel:
+
+- The panel is `.nonactivatingPanel` so clicking it doesn't steal focus from
+  the user's app. Typing needs a key window, so an inline edit activates Psst
+  (`EditFocus.begin`) and remembers the previous app.
+- `FirstMouseHostingView` accepts the first click even when Psst is inactive.
+- Dragging works only from the top strip of the panel, not from inside the card
+  (known, low priority).
+
+## Build and test
+
+Generate the project (after cloning, and whenever `project.yml` changes):
+
+```sh
+xcodegen
+```
+
+Build the app (output to the gitignored `build/` directory):
+
+```sh
+xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
+```
+
+Run the model tests (39 at the time of writing):
+
+```sh
+cd Packages/PsstCore; and swift test
+```
+
+Read the app's logs (subsystem `com.pwaiting.Psst`; categories `appearance`,
+`panel`, `edit`). Log at `notice` level or above so entries are persisted
+(`debug`/`info` entries are not kept). Example:
+
+```sh
+/usr/bin/log show --last 10m --predicate 'subsystem == "com.pwaiting.Psst" AND category == "edit"'
+```
+
+Logs must never contain item text.
+
+## Status
+
+Milestones 1 to 3 are done, plus fixes for vanishing items, inline editing,
+dark mode and the double-click-to-edit race. Nothing is pushed.
+
+Open issue: inline editing on the large, multi-line Urgent focus item was
+still flaky after commit 4789f58 (edit field showing only the first line, or
+no field until a second click). Being fixed before milestone 4.
+
+## Milestones
+
+1. Scaffold. Done.
+2. Model + persistence (39 tests). Done.
+3. Floating panel (menu-bar shell, inline edit, undo, dark mode). Done.
+4. Quick capture: global hotkey opens a small input box, Enter saves, optional
+   priority pick (default Normal). Then remove the temporary "Add Test Item"
+   menu (PsstApp.swift, AppDelegate.addTestItem).
+5. Priority tiers live: notifications, sounds, repeats, escalation, Urgent
+   Done/Snooze flow.
+6. Morning carryover UI.
+7. Settings: alert intervals, sounds, hotkey.
+
+Roadmap (README only, not v1): iPhone input-only app with Siri/CarPlay
+capture, iCloud sync, idle-Mac push fallback for Urgent items,
+dyslexia-friendly reading mode, archive of old Done/Dropped items (never
+silent deletes).

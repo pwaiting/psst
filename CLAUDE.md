@@ -55,7 +55,17 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
   (default 30 min). Urgent: louder, red, repeats (default 10 min), Done or
   Snooze-to-a-chosen-time, no one-click dismiss. An Alert ignored 3 times
   becomes Urgent; Mac sleep doesn't count as ignoring. Snooze always means
-  choosing a time.
+  choosing a time. Detail (approved in `docs/milestone-5.md`, which is the
+  reference): capture is a silent confirmation and the first nudge is one
+  interval later; a snooze nudges when it ends. An Urgent (native or promoted)
+  ignored 3 times escalates (louder, pulses); Snooze resets that, and a promoted
+  Alert stays Urgent. "Got it" (Alert only) quiets the current nudge but does
+  NOT reset the ignore count; only Done, Snooze or a priority change do. A nudge
+  more than 2 minutes late, or held while the user was away, is delivered once
+  and counts as nothing. Presence: Alert is held when locked or idle over 5 min;
+  Urgent is delivered with sound but uncounted at 5 to 30 min idle and held
+  only when locked or over 30 min. Focus can't be read without an entitlement a
+  free build can't have, so Alerts ignore Focus.
 - **Morning carryover.** Keep (re-offered each morning), Drop, Later (= snooze
   to a chosen time).
 - **Undo.** A 10-second Undo bar after Done.
@@ -81,7 +91,19 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
                                  mutation persists synchronously
   Persistence.swift              ItemStorage, FileItemStorage (atomic + .bak),
                                  InMemoryItemStorage (tests)
-  NudgeScheduler.swift           Pure repeat/escalation logic, NudgeSettings
+  NudgeScheduler.swift           Pure repeat/promotion/escalation logic,
+                                 NudgeSettings, Nudge, NudgeContext (hold,
+                                 uncount, forgive per pass), clock repair
+  NudgeEngine.swift              @MainActor: decides whether/how to nudge from
+                                 the clock, items and presence. IdleSource
+                                 (protocol), PresencePolicy (two idle
+                                 thresholds), NudgeRun, NudgeWake; remembers
+                                 held items and forgives them on return
+  NudgeDelivery.swift            Pure DeliveryPlan: one sound per pass, show
+                                 panel, highlight, notification drafts
+  SnoozeChoices.swift            Pure Snooze menu times (15 min, 1 hr, evening
+                                 18:00, morning 08:00), DST-safe
+  LoginItemPolicy.swift          Pure launch-at-login rules and status mapping
   InlineEditPolicy.swift         Pure rules for inline editing (caret, clicks,
                                  where a gesture began, focus restore)
   ActivationHistory.swift        Pure record of app activation order (pids)
@@ -111,7 +133,8 @@ Psst/
   Views/PanelView.swift          SwiftUI panel, EditableTitle
   Views/InlineTextEditor.swift   NSTextView-based multi-line editor (owns focus,
                                  caret and height; replaced SwiftUI TextField)
-  Logging.swift                  Shared Loggers (PsstLog.panel / .edit / .capture)
+  Logging.swift                  Shared Loggers (PsstLog.panel / .edit / .capture;
+                                 PLANNED for M5: .alert and .lifecycle)
   Views/PriorityStyle.swift      Colours per priority (adaptive)
 ```
 
@@ -219,14 +242,15 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (104 at the time of writing):
+Run the model tests (195 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
 ```
 
 Read the app's logs (subsystem `com.pwaiting.Psst`; categories `appearance`,
-`panel`, `edit`, `capture`). Log at `notice` level or above so entries are persisted
+`panel`, `edit`, `capture`; milestone 5 adds `alert` and `lifecycle`, not yet
+implemented). Log at `notice` level or above so entries are persisted
 (`debug`/`info` entries are not kept). Example:
 
 ```sh
@@ -245,7 +269,13 @@ clean, but **its UI has not been hand-tested yet**: the user runs the checklist
 in `docs/milestone-4.md` (do not claim it works until they confirm). Nothing is
 pushed.
 
-Next: milestone 5 (priority tiers live), after the user confirms quick capture.
+**Milestone 5 is in progress.** The plan is `docs/milestone-5.md` (approved;
+read its "Resume here" note first). Steps 0 to 7 are done: the spike, and all of
+the pure PsstCore logic (scheduler, NudgeContext, NudgeDelivery, NudgeEngine and
+presence bands, SnoozeChoices, LoginItemPolicy), 195 tests passing. Nothing in
+the app target uses it yet, so the running app behaves as in milestone 4. Next:
+step 8 (idle source, coordinator, sound, `alert` log, debug override), ending at
+hand-test checkpoint 1.
 
 Known minor issues:
 
@@ -267,7 +297,9 @@ Known minor issues:
    tests; awaiting the user's hand-test. Plan and checklist:
    `docs/milestone-4.md`.
 5. Priority tiers live: notifications, sounds, repeats, escalation, Urgent
-   Done/Snooze flow.
+   Done/Snooze flow, presence rule, launch at login. In progress: steps 0 to 7
+   (PsstCore, 195 tests) done; app layer (step 8 on) next. Plan and
+   checklist: `docs/milestone-5.md`.
 6. Morning carryover UI.
 7. Settings: alert intervals, sounds, hotkey.
 

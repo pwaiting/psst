@@ -4,6 +4,30 @@ Status: **plan approved. Step 0 (spike) done and accepted; results below under
 "Step 0 results". Steps 1 to 7 (all of PsstCore) are done, one commit each, 195
 tests passing; step 8 onward waits for the user's go-ahead.** Nothing is pushed.
 
+## Resume here
+
+**Next = step 8**, and it ends at **hand-test checkpoint 1**. State at this note:
+
+- Steps 0 to 7 are done and committed (`git log` shows one commit per step).
+  PsstCore has 195 tests, all passing. The app target builds and is unchanged
+  from milestone 4: nothing in `Psst/` uses the new logic yet.
+- Step 8 builds, in `Psst/Alerts/`: `SystemIdleSource` (an `IdleSource` over
+  `CGEventSource.secondsSinceLastEventType` and `CGSessionCopyCurrentDictionary`,
+  lock key `CGSSessionScreenIsLocked`), `NudgeCoordinator` (one wall-clock timer
+  armed from `engine.nextWake()`; re-runs on launch, wake, unlock, clock and time
+  zone change, day change, every successful save to re-arm only, and a 60-second
+  heartbeat), `NudgeSound` (system sounds; Tink, Glass, Sosumi etc. all exist),
+  `PsstLog.alert`, `PanelController.nudge(...)` (slide in or front without
+  activating; the M4 capture slide-in stays as the silent confirmation) and the
+  DEBUG-only `defaults` override for both intervals and both idle thresholds
+  (build `PresencePolicy` from it). Wire the engine into `AppDelegate`; keep the
+  coordinator thin, since decisions live in PsstCore.
+- Then stop for the user's hand-test (checklist items 1 to 4 and 8 to 14, using
+  the debug override). Do not start step 9 until they report back.
+- Rules that still apply: no synthetic input (including AppleScript and System
+  Events), no item text in logs, never take keyboard focus from a nudge, don't
+  push, one commit per step, tests passing at each.
+
 ## What changed in the second revision
 
 - **Two presence thresholds.** Alert is held when locked or idle over 5 minutes.

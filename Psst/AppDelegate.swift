@@ -4,9 +4,11 @@ import PsstCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let store: ItemStore
+    let quickCapture: QuickCapture
     /// Created once launching has finished, not in `init`: a window created
     /// before the app is up can pick up the wrong (light) appearance.
     private(set) var panelController: PanelController?
+    private(set) var captureController: CaptureController?
     private var startupError: Error?
 
     override init() {
@@ -19,7 +21,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             startupError = error
             store = try! ItemStore(storage: InMemoryItemStorage())
         }
+        quickCapture = QuickCapture(store: store, draftStorage: Self.makeDraftStorage())
         super.init()
+    }
+
+    /// The kept-draft file lives beside the data file. If its folder can't be
+    /// found, the draft is kept in memory only (still better than nothing) and
+    /// that is logged.
+    private static func makeDraftStorage() -> DraftStorage {
+        do {
+            return FileDraftStorage(fileURL: try FileDraftStorage.defaultFileURL())
+        } catch {
+            PsstLog.capture.notice("draft file unavailable, keeping the draft in memory only: \(error.localizedDescription, privacy: .public)")
+            return InMemoryDraftStorage()
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -31,6 +46,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         EditFocus.startTracking()
         let controller = PanelController(store: store)
         panelController = controller
+        captureController = CaptureController(capture: quickCapture, store: store) { [weak controller] priority in
+            // Same as before quick capture existed: Normal shows the panel
+            // without taking focus; Alert and Urgent slide it in.
+            if priority == .normal {
+                controller?.show()
+            } else {
+                controller?.slideIn()
+            }
+        }
         reportLoadOutcome()
         // Always show the panel on launch: the menu bar icon can end up hidden
         // behind the notch, so the panel must be reachable without it.

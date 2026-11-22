@@ -11,4 +11,7 @@ enum PsstLog {
     /// the item's text while the multi-line edit bug is being chased. Remove the
     /// excerpts once editing has been confirmed reliable.
     static let edit = Logger(subsystem: "com.pwaiting.Psst", category: "edit")
+
+    /// Quick capture. Records lengths and priority only, never the text.
+    static let capture = Logger(subsystem: "com.pwaiting.Psst", category: "capture")
 }

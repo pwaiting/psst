@@ -1,3 +1,4 @@
+import KeyboardShortcuts
 import SwiftUI
 import PsstCore
 
@@ -7,7 +8,7 @@ struct PsstApp: App {
 
     var body: some Scene {
         MenuBarExtra("Psst", systemImage: "bell") {
-            MenuContent(delegate: delegate, capture: delegate.quickCapture)
+            MenuContent(delegate: delegate, capture: delegate.quickCapture, hotkey: delegate.captureHotkey)
         }
     }
 }
@@ -16,6 +17,7 @@ struct PsstApp: App {
 private struct MenuContent: View {
     let delegate: AppDelegate
     let capture: QuickCapture
+    let hotkey: CaptureHotkey
 
     var body: some View {
         Button("Show Psst") {
@@ -24,6 +26,11 @@ private struct MenuContent: View {
 
         Button(capture.hasDraft ? "Quick Capture (draft saved)" : "Quick Capture") {
             delegate.captureController?.open(source: "menu")
+        }
+        .globalKeyboardShortcut(.quickCapture)
+
+        if let problem = hotkey.problemMessage {
+            Text(problem)
         }
 
         // TEMPORARY: removed later in milestone 4.

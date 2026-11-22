@@ -5,6 +5,7 @@ import PsstCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let store: ItemStore
     let quickCapture: QuickCapture
+    let captureHotkey = CaptureHotkey()
     /// Created once launching has finished, not in `init`: a window created
     /// before the app is up can pick up the wrong (light) appearance.
     private(set) var panelController: PanelController?
@@ -54,6 +55,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else {
                 controller?.slideIn()
             }
+        }
+        captureHotkey.install { [weak self] in
+            self?.captureController?.open(source: "hotkey")
         }
         reportLoadOutcome()
         // Always show the panel on launch: the menu bar icon can end up hidden

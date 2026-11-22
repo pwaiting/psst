@@ -47,6 +47,35 @@ public enum NudgeIntensity: Int, Comparable, Sendable {
     }
 }
 
+/// What the app knows about the user for one processing pass. The nudge engine
+/// builds it from presence; the scheduler only follows it.
+public struct NudgeContext: Equatable, Sendable {
+    /// Priorities that must not nudge now (the user isn't reachable). Their items
+    /// are left completely untouched and are left out of the next wake date, so
+    /// a held item can't make a timer fire in a loop. Once released they are
+    /// overdue and deliver once.
+    public var deferring: Set<Priority>
+    /// Priorities that are delivered but must not count the previous nudge as
+    /// ignored (an Urgent while the user is idle but probably within reach).
+    public var uncounting: Set<Priority>
+    /// Items that were held earlier. Their nudge, now that it is delivered, must
+    /// not count anything as ignored, however briefly they were held.
+    public var forgiving: Set<PsstItem.ID>
+
+    public init(
+        deferring: Set<Priority> = [],
+        uncounting: Set<Priority> = [],
+        forgiving: Set<PsstItem.ID> = []
+    ) {
+        self.deferring = deferring
+        self.uncounting = uncounting
+        self.forgiving = forgiving
+    }
+
+    /// Nobody is holding anything back: every nudge is delivered and counted.
+    public static let none = NudgeContext()
+}
+
 /// An instruction to the app layer: make some noise about this item.
 public struct Nudge: Equatable, Sendable {
     public let itemID: PsstItem.ID
@@ -57,6 +86,9 @@ public struct Nudge: Equatable, Sendable {
     public let promoted: Bool
     /// True if the nudge came later than `lateTolerance` after it was due.
     public let wasLate: Bool
+    /// True if this nudge did not count the previous one as ignored, for any
+    /// reason: late, previously held, or delivered in an "uncounting" band.
+    public let uncounted: Bool
 }
 
 /// Pure nudge logic. Holds no state and never reads the clock: callers pass
@@ -78,9 +110,15 @@ public struct Nudge: Equatable, Sendable {
 ///   so a gap never produces a backlog or a burst.
 public enum NudgeScheduler {
 
-    /// When this item next needs a nudge, or nil if it never will.
-    public static func nextDueDate(for item: PsstItem, settings: NudgeSettings) -> Date? {
-        guard item.isActive, let interval = settings.interval(for: item.priority) else {
+    /// When this item next needs a nudge, or nil if it never will (or its
+    /// priority is being held back by `context`).
+    public static func nextDueDate(
+        for item: PsstItem,
+        settings: NudgeSettings,
+        context: NudgeContext = .none
+    ) -> Date? {
+        guard item.isActive, !context.deferring.contains(item.priority),
+              let interval = settings.interval(for: item.priority) else {
             return nil
         }
         if let snoozedUntil = item.snoozedUntil {
@@ -93,8 +131,12 @@ public enum NudgeScheduler {
     }
 
     /// The earliest time any item needs a nudge. Use it to arm a single timer.
-    public static func nextDueDate(for items: [PsstItem], settings: NudgeSettings) -> Date? {
-        items.compactMap { nextDueDate(for: $0, settings: settings) }.min()
+    public static func nextDueDate(
+        for items: [PsstItem],
+        settings: NudgeSettings,
+        context: NudgeContext = .none
+    ) -> Date? {
+        items.compactMap { nextDueDate(for: $0, settings: settings, context: context) }.min()
     }
 
     /// Whether this item's nudges are currently louder and pulsing.
@@ -108,14 +150,19 @@ public enum NudgeScheduler {
     public static func process(
         _ item: inout PsstItem,
         now: Date,
-        settings: NudgeSettings
+        settings: NudgeSettings,
+        context: NudgeContext = .none
     ) -> Nudge? {
-        guard let due = nextDueDate(for: item, settings: settings), due <= now else {
+        guard let due = nextDueDate(for: item, settings: settings, context: context),
+              due <= now else {
             return nil
         }
 
         let late = now.timeIntervalSince(due) > settings.lateTolerance
-        if item.awaitingAcknowledgement, !late {
+        let uncounted = late
+            || context.uncounting.contains(item.priority)
+            || context.forgiving.contains(item.id)
+        if item.awaitingAcknowledgement, !uncounted {
             item.ignoredNudges += 1
         }
 
@@ -135,7 +182,8 @@ public enum NudgeScheduler {
             priority: item.priority,
             intensity: intensity(for: item, settings: settings),
             promoted: promoted,
-            wasLate: late
+            wasLate: late,
+            uncounted: uncounted
         )
     }
 
@@ -143,11 +191,12 @@ public enum NudgeScheduler {
     public static func process(
         _ items: inout [PsstItem],
         now: Date,
-        settings: NudgeSettings
+        settings: NudgeSettings,
+        context: NudgeContext = .none
     ) -> [Nudge] {
         var nudges: [Nudge] = []
         for index in items.indices {
-            if let nudge = process(&items[index], now: now, settings: settings) {
+            if let nudge = process(&items[index], now: now, settings: settings, context: context) {
                 nudges.append(nudge)
             }
         }

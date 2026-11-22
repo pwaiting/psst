@@ -290,4 +290,99 @@ import Testing
         #expect(NudgeScheduler.repairClocks(&items, now: jumped))
         #expect(NudgeScheduler.nextDueDate(for: items[0], settings: settings) == jumped.addingTimeInterval(600))
     }
+
+    // MARK: - Context: held, uncounted and forgiven nudges
+
+    @Test func theDefaultContextChangesNothing() {
+        var a = PsstItem(title: "x", priority: .alert, createdAt: t0)
+        var b = a
+        let withDefault = NudgeScheduler.process(&a, now: minutes(30), settings: settings)
+        let withNone = NudgeScheduler.process(&b, now: minutes(30), settings: settings, context: .none)
+        #expect(withDefault == withNone)
+        #expect(a == b)
+    }
+
+    @Test func aDeferredPriorityIsLeftCompletelyUntouchedAndOutOfTheWakeDate() {
+        var alert = PsstItem(title: "a", priority: .alert, createdAt: t0)
+        let urgent = PsstItem(title: "u", priority: .urgent, createdAt: t0)
+        _ = nudge(&alert, at: 30)
+        let alertBefore = alert
+        let hold = NudgeContext(deferring: [.alert])
+
+        // The Alert is overdue (due at +60, now +500) but held.
+        #expect(NudgeScheduler.process(&alert, now: minutes(500), settings: settings, context: hold) == nil)
+        #expect(alert == alertBefore, "held means no bookkeeping change at all")
+        #expect(NudgeScheduler.nextDueDate(for: alert, settings: settings, context: hold) == nil)
+        #expect(NudgeScheduler.nextDueDate(for: [alert, urgent], settings: settings, context: hold) == minutes(10))
+
+        // The other priority is still processed in the same pass.
+        var items = [alert, urgent]
+        let nudges = NudgeScheduler.process(&items, now: minutes(500), settings: settings, context: hold)
+        #expect(nudges.map(\.priority) == [.urgent])
+        #expect(items[1].lastNudgedAt == minutes(500))
+        #expect(items[0] == alertBefore)
+    }
+
+    @Test func aHeldItemDeliversExactlyOnceWhenReleased() {
+        var item = PsstItem(title: "x", priority: .alert, createdAt: t0)
+        _ = nudge(&item, at: 30)
+        let hold = NudgeContext(deferring: [.alert])
+        for m in stride(from: 60.0, through: 300, by: 60) {
+            #expect(NudgeScheduler.process(&item, now: minutes(m), settings: settings, context: hold) == nil)
+        }
+        let released = nudge(&item, at: 305)
+        #expect(released != nil)
+        #expect(released?.wasLate == true)
+        #expect(item.ignoredNudges == 0)
+        #expect(nudge(&item, at: 305) == nil)
+    }
+
+    @Test func anUncountingPriorityDeliversButNeverCountsPromotesOrEscalates() {
+        var alert = PsstItem(title: "a", priority: .alert, createdAt: t0)
+        for m in [30.0, 60, 90] { _ = nudge(&alert, at: m) }
+        #expect(alert.ignoredNudges == 2)
+        let n = NudgeScheduler.process(
+            &alert, now: minutes(120), settings: settings, context: NudgeContext(uncounting: [.alert]))
+        #expect(n?.uncounted == true)
+        #expect(n?.promoted == false)
+        #expect(n?.wasLate == false)
+        #expect(alert.priority == .alert)
+        #expect(alert.ignoredNudges == 2)
+        #expect(alert.lastNudgedAt == minutes(120), "it was still delivered")
+
+        var urgent = PsstItem(title: "u", priority: .urgent, createdAt: t0)
+        for m in [10.0, 20, 30] { _ = nudge(&urgent, at: m) }
+        #expect(urgent.ignoredNudges == 2)
+        let u = NudgeScheduler.process(
+            &urgent, now: minutes(40), settings: settings, context: NudgeContext(uncounting: [.urgent]))
+        #expect(u?.intensity == .standard)
+        #expect(urgent.ignoredNudges == 2, "one more ignored nudge would have escalated it")
+    }
+
+    @Test func anAlreadyEscalatedUrgentStaysEscalatedWhenDeliveredUncounted() {
+        var item = PsstItem(title: "u", priority: .urgent, createdAt: t0)
+        for m in [10.0, 20, 30, 40] { _ = nudge(&item, at: m) }
+        #expect(item.ignoredNudges == 3)
+        let n = NudgeScheduler.process(
+            &item, now: minutes(50), settings: settings, context: NudgeContext(uncounting: [.urgent]))
+        #expect(n?.intensity == .escalated)
+        #expect(item.ignoredNudges == 3)
+    }
+
+    @Test func aForgivenItemIsUncountedEvenWhenOnlyAFewSecondsLate() {
+        var forgiven = PsstItem(title: "f", priority: .urgent, createdAt: t0)
+        var other = PsstItem(title: "o", priority: .urgent, createdAt: t0)
+        _ = nudge(&forgiven, at: 10)
+        _ = nudge(&other, at: 10)
+        let context = NudgeContext(forgiving: [forgiven.id])
+        let now = minutes(20).addingTimeInterval(30)  // 30 s late, well inside the tolerance
+
+        let f = NudgeScheduler.process(&forgiven, now: now, settings: settings, context: context)
+        let o = NudgeScheduler.process(&other, now: now, settings: settings, context: context)
+        #expect(f?.uncounted == true)
+        #expect(f?.wasLate == false)
+        #expect(forgiven.ignoredNudges == 0)
+        #expect(o?.uncounted == false)
+        #expect(other.ignoredNudges == 1)
+    }
 }

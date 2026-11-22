@@ -169,17 +169,17 @@ public final class ItemStore {
 
     /// When the app should next call `processDueNudges()`, or nil if nothing
     /// will ever be due.
-    public func nextNudgeDate() -> Date? {
-        NudgeScheduler.nextDueDate(for: items, settings: settings)
+    public func nextNudgeDate(context: NudgeContext = .none) -> Date? {
+        NudgeScheduler.nextDueDate(for: items, settings: settings, context: context)
     }
 
     /// Records and returns every nudge that is due. Call from a timer, on wake,
     /// and on launch.
     @discardableResult
-    public func processDueNudges() -> [Nudge] {
+    public func processDueNudges(_ context: NudgeContext = .none) -> [Nudge] {
         let current = now()
         let repaired = NudgeScheduler.repairClocks(&items, now: current)
-        let nudges = NudgeScheduler.process(&items, now: current, settings: settings)
+        let nudges = NudgeScheduler.process(&items, now: current, settings: settings, context: context)
         if repaired || !nudges.isEmpty { persist() }
         return nudges
     }

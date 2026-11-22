@@ -343,6 +343,25 @@ import Testing
         #expect(store.processDueNudges().count == 1)
     }
 
+    @Test func heldNudgesThroughTheStoreChangeAndSaveNothing() throws {
+        let storage = InMemoryItemStorage()
+        let store = try makeStore(storage)
+        let item = try #require(store.add(title: "x", priority: .alert))
+        advance(minutes: 30)
+        let savedBefore = storage.saved
+        let itemBefore = store.item(id: item.id)
+
+        #expect(store.processDueNudges(NudgeContext(deferring: [.alert])).isEmpty)
+        #expect(store.nextNudgeDate(context: NudgeContext(deferring: [.alert])) == nil)
+        #expect(store.item(id: item.id) == itemBefore)
+        #expect(storage.saved == savedBefore, "a held pass must not write")
+
+        let nudges = store.processDueNudges(NudgeContext(forgiving: [item.id]))
+        #expect(nudges.map(\.itemID) == [item.id])
+        #expect(nudges.first?.uncounted == true)
+        #expect(storage.saved?.items.first?.lastNudgedAt == current)
+    }
+
     @Test func aBackwardsClockChangeIsRepairedAndSaved() throws {
         let storage = InMemoryItemStorage()
         let store = try makeStore(storage)

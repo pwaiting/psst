@@ -330,6 +330,10 @@ public final class QuickCapture {
         if draft.text == saved.title {
             clearDraft()
         } else {
+            // Whatever the draft holds now (different text, or nothing at all),
+            // the item is safe on disk, so the link always goes. Rewriting an
+            // item on Return is only for one that has never been saved; without
+            // this, a later unrelated capture would overwrite a saved item.
             pendingItemID = nil
             persistDraft()
         }

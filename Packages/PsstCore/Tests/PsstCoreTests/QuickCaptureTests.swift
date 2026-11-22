@@ -262,6 +262,64 @@ import Testing
         #expect(draftStorage.saved == StoredDraft(text: "buy stamps and envelopes"))
     }
 
+    @Test func onceTheLinkedItemIsOnDiskANewCaptureNeverOverwritesIt() throws {
+        let (capture, store) = try makeCapture()
+        capture.setText("old item")
+        capture.setPriority(.alert)
+        itemStorage.failSaves = true
+        #expect(capture.submit() == .saveFailed)
+        let old = try #require(store.items.first)
+
+        // The user clears the box, then the disk recovers and something saves.
+        capture.setText("")
+        itemStorage.failSaves = false
+        store.retrySave()
+        #expect(itemStorage.saved?.items.map(\.title) == ["old item"])
+
+        // A new, unrelated capture must be a new item.
+        capture.open()
+        capture.setText("new item")
+        let outcome = capture.submit()
+
+        guard case .saved(let new) = outcome else {
+            Issue.record("expected saved, got \(outcome)")
+            return
+        }
+        #expect(new.id != old.id)
+        #expect(store.items.count == 2)
+        #expect(store.item(id: old.id)?.title == "old item")
+        #expect(store.item(id: old.id)?.priority == .alert)
+        #expect(itemStorage.saved?.items.map(\.title) == ["old item", "new item"])
+    }
+
+    @Test func aWhitespaceOnlyBoxAlsoLetsGoOfASavedItem() throws {
+        let (capture, store) = try makeCapture()
+        capture.setText("old item")
+        itemStorage.failSaves = true
+        capture.submit()
+        capture.setText("  \n ")
+        itemStorage.failSaves = false
+        store.retrySave()
+
+        capture.setText("new item")
+        capture.submit()
+
+        #expect(store.items.map(\.title) == ["old item", "new item"])
+    }
+
+    @Test func aNeverSavedItemIsStillRewrittenNotDuplicated() throws {
+        let (capture, store) = try makeCapture()
+        capture.setText("first wording")
+        itemStorage.failSaves = true
+        capture.submit()
+        capture.setText("")                  // cleared, but the disk is still failing
+        capture.setText("second wording")
+        itemStorage.failSaves = false
+        capture.submit()
+
+        #expect(store.items.map(\.title) == ["second wording"])
+    }
+
     @Test func aStillFailingSaveDoesNotClearTheDraft() throws {
         let (capture, store) = try makeCapture()
         capture.setText("keep me")

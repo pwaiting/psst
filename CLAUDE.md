@@ -133,8 +133,10 @@ Notes on quick capture (milestone 4):
   `ItemStore.retrySave()`. `ItemStore.observeSaves` reports every successful
   save; on each, and at launch, a linked item that is on disk with a title equal
   to the draft text clears the draft. Different text keeps the draft and drops
-  the link (newer words are never lost). At launch a link to an item not on
-  disk is dropped.
+  the link (newer words are never lost); the link also goes if the box is blank,
+  so a later capture never overwrites a saved item (rewrite-on-Return is only for
+  an item that was never saved). At launch a link to an item not on disk is
+  dropped.
 - An unreadable draft file is renamed aside (`capture-draft.unreadable-<time>.
   json`), logged by path only, and never overwritten or deleted; if it can't be
   moved aside, saving is refused. Unlike items.json the draft has no `.bak`.
@@ -213,7 +215,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (101 at the time of writing):
+Run the model tests (104 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -257,7 +259,7 @@ Known minor issues:
 4. Quick capture: global hotkey (Ctrl-Option-Space) opens a small input box,
    Return saves, optional priority pick (default Normal), Esc keeps a draft.
    Hotkey-conflict message and "(draft saved)" in the bell menu; temporary
-   "Add Test Item" menu and item-text log excerpts removed. Code done, 101
+   "Add Test Item" menu and item-text log excerpts removed. Code done, 104
    tests; awaiting the user's hand-test. Plan and checklist:
    `docs/milestone-4.md`.
 5. Priority tiers live: notifications, sounds, repeats, escalation, Urgent

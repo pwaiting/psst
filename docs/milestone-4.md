@@ -1,7 +1,7 @@
 # Milestone 4: quick capture
 
 Status: **built, awaiting the user's hand-test.** Steps 1 to 5 are done, plus the
-draft-hardening change below (101 unit tests pass, the app builds). The UI has not been hand-tested; see "Hand-test
+draft-hardening change below (104 unit tests pass, the app builds). The UI has not been hand-tested; see "Hand-test
 checklist" below. Implementation notes are in CLAUDE.md ("Notes on quick
 capture").
 
@@ -38,7 +38,10 @@ the default priority; the user can optionally pick Alert or Urgent first.
    dropped, so newer words are never lost. At launch, a link to an item that
    is not on disk is dropped (it only lived in a session that ended) and the
    draft stays as the only copy. This prevents a stale draft from creating a
-   duplicate after, say, Done on the item succeeded.
+   duplicate after, say, Done on the item succeeded. Once the linked item is
+   on disk the link is always dropped, whatever the box holds (different text,
+   blank, whitespace), so a later unrelated capture can never overwrite a saved
+   item. Rewriting on Return applies only to an item that was never saved.
 6. **The draft file is JSON** (`capture-draft.json`: text, priority,
    pendingItemID), written with the same atomic `Data.write(.atomic)` as
    items.json, but without a rolling `.bak`. A legacy plain-text
@@ -113,6 +116,9 @@ the default priority; the user can optionally pick Alert or Urgent first.
   relaunch. Priority resets to Normal only when there is no draft.
 - Save signal: observers run on every successful save, never on a failed one,
   and again on the retry.
+- A failed capture, text cleared, a later successful save, then new text and
+  Return: adds a NEW item and leaves the saved one unchanged. A never-saved item
+  is still rewritten, not duplicated.
 - Draft clearing by later saves: a failed capture followed by any successful
   save (for example Done) clears the draft; changed text keeps the draft and
   drops the link; a still-failing save keeps everything. The same rules at

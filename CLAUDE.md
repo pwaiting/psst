@@ -81,21 +81,70 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
   InlineEditPolicy.swift         Pure rules for inline editing (caret, clicks,
                                  where a gesture began, focus restore)
   ActivationHistory.swift        Pure record of app activation order (pids)
+  QuickCapture.swift             CaptureDraft, DraftStorage (file + in-memory),
+                                 @MainActor @Observable QuickCapture: the box's
+                                 text/priority, kept draft, draft-clearing rule
+  HotkeyStatus.swift             Pure "will the hotkey work?" decision
 Psst/
-  PsstApp.swift                  MenuBarExtra (bell) with temporary test menu
+  PsstApp.swift                  MenuBarExtra (bell): Show Psst, Quick Capture
+                                 (+ hotkey-conflict line), Quit
   AppDelegate.swift              Owns store + PanelController; startup errors
   Panel/FloatingPanel.swift      Non-activating, floating, all-Spaces NSPanel
   Panel/PanelController.swift    Show / bring to front / slide in / on-screen
-  Panel/EditFocus.swift          Keyboard focus for edits: records inactive
-                                 clicks at mouseDown and app activations, starts
-                                 and ends edits, decides whether focus goes
-                                 back to the previous app
+  Panel/EditFocus.swift          Keyboard focus for edits and quick capture:
+                                 records inactive clicks at mouseDown and app
+                                 activations, starts and ends edits/captures,
+                                 decides whether focus goes back to the
+                                 previous app
+  Capture/CapturePanel.swift     Floating, non-activating capture window;
+                                 handles Cmd-1/2/3 itself (performKeyEquivalent)
+  Capture/CaptureView.swift      Text box (InlineTextEditor) + priority choice
+  Capture/CaptureController.swift Opens/saves/dismisses the box, refocuses the
+                                 field, calls EditFocus for focus borrow/restore
+  Capture/CaptureHotkey.swift    KeyboardShortcuts name (default Ctrl-Option-
+                                 Space), registration + conflict detection
   Views/PanelView.swift          SwiftUI panel, EditableTitle
   Views/InlineTextEditor.swift   NSTextView-based multi-line editor (owns focus,
                                  caret and height; replaced SwiftUI TextField)
-  Logging.swift                  Shared Loggers (PsstLog.panel / PsstLog.edit)
+  Logging.swift                  Shared Loggers (PsstLog.panel / .edit / .capture)
   Views/PriorityStyle.swift      Colours per priority (adaptive)
 ```
+
+Notes on quick capture (milestone 4):
+
+- Hotkey: Ctrl-Option-Space, a Carbon hotkey via KeyboardShortcuts (no
+  Accessibility permission). It is stored under the name `quickCapture`, so
+  milestone 7's Settings only needs to add the recorder. The same action is in
+  the bell menu, so capture works even if the hotkey is taken or the icon is
+  hidden.
+- The capture box is its own `CapturePanel`, rebuilt with a fresh view on every
+  open (so the `NSTextView` claims the keyboard anew). Return saves,
+  Option-Return adds a line, Esc keeps the text as a draft, clicking away keeps
+  it too. Blank Return does nothing and the box stays open.
+- Draft: only the text is kept, in `capture-draft.txt` beside `items.json`,
+  written on every keystroke and cleared only after `ItemStore.add` succeeded
+  with no save error. If the item write fails, the box and draft stay; pressing
+  Return again reuses the already-added in-memory item (no duplicate) and calls
+  `ItemStore.retrySave()`. Priority resets to Normal on every open.
+- Focus: `EditFocus.noteCaptureStart()` (before Psst activates) records whether
+  Psst was active and which app was in front; `awaitCaptureKey` activates and
+  waits until the panel is key and stable; `endCapture` hands focus back via the
+  same `requestRestore`/`verifyRestore` as edits (so `resignKey` still applies)
+  but only after Return/Esc, and only if Psst was inactive at the start. Those
+  helpers take a `log:` parameter; capture's restore results are in the
+  `capture` category, edits' stay in `edit`.
+- Hotkey conflicts: KeyboardShortcuts has no failure callback, but
+  `isEnabled(for:)` is false when handlers exist, a shortcut is set and
+  registration failed, and `Shortcut.isTakenBySystem` reads the macOS shortcuts
+  from System Settings. `HotkeyStatus` combines them; the menu shows a message
+  when either fires, refreshed at launch and whenever a menu starts tracking.
+  Not detectable: another app grabbing the keys by an event tap (fails
+  silently).
+- Cmd-1/2/3 are handled in `CapturePanel.performKeyEquivalent`, not by SwiftUI
+  button shortcuts, so they work whatever has the keyboard.
+- Clicking a priority button can take first responder from the text field;
+  `CaptureController.fieldLostFocus` puts it back while the panel is still key,
+  and closes the box (draft kept) if it can't.
 
 Notes on the panel:
 
@@ -152,44 +201,40 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (66 at the time of writing):
+Run the model tests (84 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
 ```
 
 Read the app's logs (subsystem `com.pwaiting.Psst`; categories `appearance`,
-`panel`, `edit`). Log at `notice` level or above so entries are persisted
+`panel`, `edit`, `capture`). Log at `notice` level or above so entries are persisted
 (`debug`/`info` entries are not kept). Example:
 
 ```sh
 /usr/bin/log show --last 10m --predicate 'subsystem == "com.pwaiting.Psst" AND category == "edit"'
 ```
 
-Logs must not contain item text, with one temporary exception: the `edit`
-category logs a short excerpt of the text (`PsstLog.edit`) while the multi-line
-edit bug is chased. Remove those excerpts once editing is confirmed reliable.
+Logs must not contain item text (or draft text): log lengths and priorities
+only. The temporary item-text excerpts in the `edit` log were removed in
+milestone 4.
 
 ## Status
 
-Milestones 1 to 3 are done, and inline editing is complete and confirmed by
-hand-testing end to end: single and double click, wrapped multi-line items (5-7
-lines), from another app and with Psst already active, Esc/Return/blank click,
-one edit at a time, and focus returning to the previous app when (and only
-when) Psst wasn't active at the start. Nothing is pushed.
+Milestones 1 to 4 are done in code. Inline editing is complete and confirmed by
+hand-testing. Quick capture (milestone 4) is built, unit-tested and builds
+clean, but **its UI has not been hand-tested yet**: the user runs the checklist
+in `docs/milestone-4.md` (do not claim it works until they confirm). Nothing is
+pushed.
 
-Next: milestone 4 (quick capture). The plan is **approved** and written down in
-`docs/milestone-4.md` (decisions: hotkey ⌃⌥Space, dismissed text kept as a
-draft, panel behaviour after capture unchanged; plus hotkey-conflict message,
-"Quick Capture (draft saved)" menu label, and diagnostics cleanup). Not yet
-started: follow that document's "Order of work".
+Next: milestone 5 (priority tiers live), after the user confirms quick capture.
 
-Known minor issue: dragging the panel works only from its top strip, not from
-inside the card (low priority).
+Known minor issues:
 
-Temporary diagnostics to remove once the user says editing is settled: the item
-text excerpt in `edit` log lines (see Logging.swift), and the per-mouseDown log
-in `FloatingPanel.sendEvent`.
+- Dragging the panel works only from its top strip, not from inside the card
+  (low priority).
+- The per-mouseDown log in `FloatingPanel.sendEvent` is still a diagnostic; the
+  user hasn't said to remove it.
 
 ## Milestones
 
@@ -197,9 +242,11 @@ in `FloatingPanel.sendEvent`.
 2. Model + persistence (39 tests). Done.
 3. Floating panel (menu-bar shell, inline edit, undo, dark mode). Done,
    including the inline-edit reliability work (commits 4bfbe01 to d73f0e4).
-4. Quick capture: global hotkey opens a small input box, Enter saves, optional
-   priority pick (default Normal). Then remove the temporary "Add Test Item"
-   menu (PsstApp.swift, AppDelegate.addTestItem). Approved plan:
+4. Quick capture: global hotkey (Ctrl-Option-Space) opens a small input box,
+   Return saves, optional priority pick (default Normal), Esc keeps a draft.
+   Hotkey-conflict message and "(draft saved)" in the bell menu; temporary
+   "Add Test Item" menu and item-text log excerpts removed. Code done, 84
+   tests; awaiting the user's hand-test. Plan and checklist:
    `docs/milestone-4.md`.
 5. Priority tiers live: notifications, sounds, repeats, escalation, Urgent
    Done/Snooze flow.

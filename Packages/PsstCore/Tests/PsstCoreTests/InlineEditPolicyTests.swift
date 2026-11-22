@@ -45,25 +45,6 @@ import Testing
         #expect(!InlineEditPolicy.shouldSwallowClick(clickCount: 2, secondsSinceFieldShown: -1, doubleClickInterval: 0.5))
     }
 
-    // MARK: - Log preview
-
-    @Test func previewShowsLineBreaksAndKeepsShortTextWhole() {
-        #expect(InlineEditPolicy.logPreview("a\nb") == "a⏎b")
-        #expect(InlineEditPolicy.logPreview("a\r\nb") == "a⏎b")
-        #expect(InlineEditPolicy.logPreview("short") == "short")
-    }
-
-    @Test func previewTruncatesLongText() {
-        let long = String(repeating: "x", count: 100)
-        let preview = InlineEditPolicy.logPreview(long, limit: 10)
-        #expect(preview == String(repeating: "x", count: 10) + "…")
-    }
-
-    @Test func previewNeverSplitsAnEmoji() {
-        let preview = InlineEditPolicy.logPreview("📞📞📞", limit: 2)
-        #expect(preview == "📞📞…")
-    }
-
     // MARK: - Blank clicks and focus restore, as whole scenarios
 
     private let interval: TimeInterval = 0.5

@@ -1,8 +1,9 @@
 # Milestone 4: quick capture
 
-Status: **approved, not started.** Approved by the user with the decisions and
-additions below. Work through "Order of work" in order, in small commits, and
-build and run after each.
+Status: **built, awaiting the user's hand-test.** Steps 1 to 5 are done (84 unit
+tests pass, the app builds). The UI has not been hand-tested; see "Hand-test
+checklist" below. Implementation notes are in CLAUDE.md ("Notes on quick
+capture").
 
 ## Goal
 
@@ -106,11 +107,61 @@ save, dismiss-with-draft, and focus restore results.
    diagnostics notes (see Additions); update CLAUDE.md (status, milestones, test
    count); give the user a hand-test checklist.
 
-## Hand-test checklist (to give the user after step 5)
+## Hand-test checklist
 
-Drafted when the work is done. It must cover: hotkey from another app; Return
-saves and focus returns; each priority via mouse and ⌘1/⌘2/⌘3; Esc with text
-keeps a draft and the menu says "(draft saved)"; reopening shows the draft;
-blank Return saves nothing; hotkey while the box is open; hotkey with the main
-panel's inline edit open; a hotkey conflict shows in the menu; the test-item
-menu is gone.
+Build and run first. Tick each one; report anything that doesn't match.
+
+1. **Hotkey from another app.** In some other app (say a text editor), press
+   Ctrl-Option-Space. The box appears centred, the text field has the caret,
+   typing works at once.
+2. **Return saves and focus returns.** Type a thought, press Return. The box
+   closes, the item appears in the main panel, and the keyboard is back in the
+   other app (type a character: it lands there).
+3. **Priorities by mouse.** Open, click Alert, type, Return: the item is Alert
+   (panel slides in if hidden). Repeat for Urgent. Normal shows the panel
+   without taking focus. Clicking a priority button must not close the box or
+   stop typing.
+4. **Priorities by keyboard.** Cmd-1, Cmd-2, Cmd-3 switch Normal / Alert /
+   Urgent while the caret stays in the field. Priority starts at Normal on every
+   open, even after you picked Urgent and pressed Esc.
+5. **Esc keeps a draft.** Type something, press Esc. The box closes, focus
+   returns to the other app, and the bell menu reads "Quick Capture (draft
+   saved)".
+6. **Reopen shows the draft.** Open again (hotkey or menu): your text is there.
+   Return saves it, and afterwards the menu goes back to plain "Quick Capture".
+7. **Clicking away keeps the draft too.** Type, then click another app or the
+   desktop. The box closes and the menu says "(draft saved)". Focus stays where
+   you clicked.
+8. **Quit keeps the draft.** Type, Esc, quit Psst from the bell menu, relaunch:
+   the menu still says "(draft saved)" and the text is back.
+9. **Blank Return saves nothing.** Open, press Return with nothing (or only
+   spaces) typed: no item is added and the box stays open.
+10. **Option-Return** adds a line break instead of saving.
+11. **Hotkey while the box is open.** Press Ctrl-Option-Space again: the box
+    stays, comes to the front and keeps the caret and your text.
+12. **Hotkey during an inline edit.** Start editing an item in the main panel,
+    then press the hotkey. The edit is saved, the box opens. After Return or
+    Esc, focus stays in Psst (it was already active when you pressed the
+    hotkey), not thrown to another app.
+13. **From the menu.** Bell > Quick Capture opens the box the same way, and the
+    shortcut shows beside the item.
+14. **Over a full-screen app and on another Space**, the box appears over it.
+15. **Hotkey conflict.** Quit Psst. In another app that registers global
+    hotkeys, set it to Ctrl-Option-Space, then launch Psst. The bell menu shows
+    a line saying the shortcut is in use and to use the menu item (check the
+    log: `capture` category, "hotkey ...: registrationFailed"). Also try with
+    macOS's "Select next source in Input menu" (System Settings > Keyboard >
+    Keyboard Shortcuts > Input Sources) turned on: the menu should say it's a
+    macOS shortcut. A conflict caused by an app that grabs keys differently
+    can't be detected, which is why the menu item always exists.
+16. **Add Test Item is gone** from the bell menu.
+17. **Dark mode.** The box follows the system appearance.
+18. **Save failure** (optional, needs a read-only data folder): the banner in
+    the box says it couldn't save, the box and text stay, and Return after
+    fixing the folder saves exactly one item.
+
+If something misbehaves, the log says what happened:
+
+```sh
+/usr/bin/log show --last 10m --predicate 'subsystem == "com.pwaiting.Psst" AND category == "capture"'
+```

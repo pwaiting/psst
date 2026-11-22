@@ -7,9 +7,7 @@ import OSLog
 enum PsstLog {
     static let panel = Logger(subsystem: "com.pwaiting.Psst", category: "panel")
 
-    /// Inline editing. TEMPORARY DIAGNOSTIC: entries include a short excerpt of
-    /// the item's text while the multi-line edit bug is being chased. Remove the
-    /// excerpts once editing has been confirmed reliable.
+    /// Inline editing. Never logs item text.
     static let edit = Logger(subsystem: "com.pwaiting.Psst", category: "edit")
 
     /// Quick capture. Records lengths and priority only, never the text.

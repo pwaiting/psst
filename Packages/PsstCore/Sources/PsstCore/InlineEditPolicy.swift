@@ -122,15 +122,4 @@ public enum InlineEditPolicy {
         if front == ownPID { return .ignored }
         return .userMovedOn
     }
-
-    /// A short one-line excerpt of an item's text for diagnostic logs. Line
-    /// breaks show as "⏎" so wrapped and multi-line text can be told apart.
-    public static func logPreview(_ text: String, limit: Int = 60) -> String {
-        let flattened = text
-            .replacingOccurrences(of: "\r\n", with: "⏎")
-            .replacingOccurrences(of: "\n", with: "⏎")
-            .replacingOccurrences(of: "\r", with: "⏎")
-        guard flattened.count > limit else { return flattened }
-        return String(flattened.prefix(limit)) + "…"
-    }
 }

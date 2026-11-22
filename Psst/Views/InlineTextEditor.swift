@@ -91,8 +91,8 @@ struct InlineTextEditor: NSViewRepresentable {
 }
 
 /// The `NSTextView` behind `InlineTextEditor`. Takes keyboard focus as soon as it
-/// is in a window, and logs what it looks like so a misbehaving edit can be
-/// diagnosed from the log alone.
+/// is in a window, and logs what it looks like (sizes and counts, never the text)
+/// so a misbehaving edit can be diagnosed from the log alone.
 final class EditingTextView: NSTextView {
     var onFocusLost: (() -> Void)?
     /// When this view took focus. Used to recognise the tail of the double-click
@@ -188,8 +188,7 @@ final class EditingTextView: NSTextView {
             frame=\(Int(self.frame.width))x\(Int(self.frame.height)) \
             containerWidth=\(Int(self.textContainer?.containerSize.width ?? 0)) usedHeight=\(Int(used)) \
             visible=\(Int(self.visibleRect.width))x\(Int(self.visibleRect.height)) \
-            firstResponder=\(self.window?.firstResponder === self, privacy: .public) \
-            text="\(InlineEditPolicy.logPreview(self.string), privacy: .public)"
+            firstResponder=\(self.window?.firstResponder === self, privacy: .public)
             """)
     }
 

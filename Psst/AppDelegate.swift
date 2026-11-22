@@ -77,20 +77,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
-    // MARK: - TEMPORARY test items (removed when quick capture lands in milestone 4)
-
-    private var testItemCount = 0
-
-    func addTestItem(_ priority: Priority) {
-        testItemCount += 1
-        store.add(title: "Test \(priority.rawValue) item \(testItemCount)", priority: priority)
-        if priority == .normal {
-            panelController?.show()
-        } else {
-            panelController?.slideIn()
-        }
-    }
-
     // MARK: - Startup problems
 
     private func showStartupFailure(_ error: Error) {

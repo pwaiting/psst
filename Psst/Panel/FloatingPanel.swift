@@ -33,4 +33,14 @@ final class FloatingPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { true }
+
+    /// Diagnostic: records every left click that reaches the panel, before any
+    /// view sees it. If a click is missing here, it never got to Psst; if it is
+    /// here but no "edit attempt" follows, the view didn't act on it.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown {
+            PsstLog.edit.notice("panel mouseDown: clicks=\(event.clickCount) appActive=\(NSApp.isActive, privacy: .public) panelKey=\(self.isKeyWindow, privacy: .public)")
+        }
+        super.sendEvent(event)
+    }
 }

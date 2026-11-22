@@ -3,8 +3,8 @@ import OSLog
 import SwiftUI
 import PsstCore
 
-private let log = Logger(subsystem: "com.pwaiting.Psst", category: "panel")
-private let editLog = Logger(subsystem: "com.pwaiting.Psst", category: "edit")
+private let log = PsstLog.panel
+private let editLog = PsstLog.edit
 
 /// The floating panel's content: one large focus item, the rest smaller below.
 struct PanelView: View {
@@ -99,8 +99,9 @@ private struct PanelContent: View {
         .contentShape(Rectangle())
         .onTapGesture {
             guard EditFocus.isEditing else { return }
-            NSApp.floatingPanel?.makeFirstResponder(nil)
-            EditFocus.finish(reason: "blank click", restoreFocus: true)
+            EditFocus.endDeliberately(reason: "blank click") {
+                NSApp.floatingPanel?.makeFirstResponder(nil)
+            }
         }
     }
 
@@ -135,7 +136,7 @@ private struct FocusCard: View {
                     .font(.caption.weight(.bold))
                     .foregroundStyle(item.priority.labelColor)
             }
-            EditableTitle(title: item.title, font: .title2.weight(.semibold), lineLimit: nil, onCommit: onRename)
+            EditableTitle(title: item.title, style: .focus, lineLimit: nil, onCommit: onRename)
             Button("Done", action: onDone)
                 .controlSize(.large)
                 .buttonStyle(.borderedProminent)
@@ -162,7 +163,7 @@ private struct ItemRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Done: \(item.title)")
 
-            EditableTitle(title: item.title, font: .body, lineLimit: 3, onCommit: onRename)
+            EditableTitle(title: item.title, style: .row, lineLimit: 3, onCommit: onRename)
 
             if item.priority != .normal {
                 Text(item.priority.label)
@@ -176,11 +177,33 @@ private struct ItemRow: View {
     }
 }
 
+/// The two sizes of item text, as SwiftUI and AppKit fonts that match.
+private enum TitleStyle {
+    case focus
+    case row
+
+    var font: Font {
+        switch self {
+        case .focus: .title2.weight(.semibold)
+        case .row: .body
+        }
+    }
+
+    var nsFont: NSFont {
+        switch self {
+        case .focus:
+            NSFont.systemFont(ofSize: NSFont.preferredFont(forTextStyle: .title2).pointSize, weight: .semibold)
+        case .row:
+            NSFont.preferredFont(forTextStyle: .body)
+        }
+    }
+}
+
 /// An item's text. Click to edit; Return or clicking away saves; Esc cancels.
 /// A blank edit is rejected by the store and the original text stays.
 private struct EditableTitle: View {
     let title: String
-    let font: Font
+    let style: TitleStyle
     let lineLimit: Int?
     /// Returns false if the new text was rejected.
     let onCommit: (String) -> Bool
@@ -190,43 +213,33 @@ private struct EditableTitle: View {
     /// A quick second click must not start a second edit.
     @State private var isStarting = false
     @State private var draft = ""
-    @FocusState private var focused: Bool
 
     var body: some View {
         Group {
             if isEditing {
-                TextField("", text: $draft, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .font(font)
-                    .focused($focused)
-                    .onSubmit { commit(reason: "return", restoreFocus: true) }
-                    .onExitCommand { cancel(reason: "escape", restoreFocus: true) }
-                    .onChange(of: focused) { _, isFocused in
-                        if !isFocused { commit(reason: "focus lost", restoreFocus: false) }
-                    }
-                    .onAppear {
-                        focused = true
-                        // The field selects everything when it gains focus, so
-                        // the first keystroke would replace the whole thought.
-                        // Put the cursor at the end instead.
-                        placeCursorAtEnd()
-                    }
-                    // If the view goes away mid-edit (the list reordered), the
-                    // draft is saved rather than lost.
-                    .onDisappear { commit(reason: "view removed", restoreFocus: false) }
-                    // Clicking into another app takes key status from the panel.
-                    // The draft is saved; the user's choice of app is left alone.
-                    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
-                        if note.object is FloatingPanel { commit(reason: "panel lost key", restoreFocus: false) }
-                    }
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 2)
-                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                    .padding(.horizontal, -4)
-                    .padding(.vertical, -2)
+                InlineTextEditor(
+                    text: $draft,
+                    font: style.nsFont,
+                    onReturn: { commit(reason: "return", restoreFocus: true) },
+                    onEscape: { cancel(reason: "escape", restoreFocus: true) },
+                    onFocusLost: { commit(reason: "focus lost", restoreFocus: false) }
+                )
+                // If the view goes away mid-edit (the list reordered), the
+                // draft is saved rather than lost.
+                .onDisappear { commit(reason: "view removed", restoreFocus: false) }
+                // Clicking into another app takes key status from the panel.
+                // The draft is saved; the user's choice of app is left alone.
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
+                    if note.object is FloatingPanel { commit(reason: "panel lost key", restoreFocus: false) }
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                .padding(.horizontal, -4)
+                .padding(.vertical, -2)
             } else {
                 Text(title)
-                    .font(font)
+                    .font(style.font)
                     .lineLimit(lineLimit)
                     .fixedSize(horizontal: false, vertical: lineLimit == nil)
                     // The whole line is the click target, not just the glyphs.
@@ -264,28 +277,19 @@ private struct EditableTitle: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Moves the insertion point to the end of the text in the active field
-    /// editor. Focus lands asynchronously, so try a few times.
-    private func placeCursorAtEnd() {
-        for delay in [0.0, 0.05, 0.15] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                guard let editor = NSApp.floatingPanel?.firstResponder as? NSTextView else { return }
-                editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
-            }
-        }
-    }
-
     private func commit(reason: String, restoreFocus: Bool) {
         guard isEditing else { return }
         isEditing = false
         let saved = onCommit(draft)
-        EditFocus.finish(reason: "\(reason), saved=\(saved)", restoreFocus: restoreFocus)
+        let (why, restore) = EditFocus.resolve(reason: reason, restoreFocus: restoreFocus)
+        EditFocus.finish(reason: "\(why), saved=\(saved)", restoreFocus: restore)
     }
 
     private func cancel(reason: String, restoreFocus: Bool) {
         guard isEditing else { return }
         isEditing = false
-        EditFocus.finish(reason: reason, restoreFocus: restoreFocus)
+        let (why, restore) = EditFocus.resolve(reason: reason, restoreFocus: restoreFocus)
+        EditFocus.finish(reason: why, restoreFocus: restore)
     }
 }
 
@@ -362,6 +366,10 @@ private extension NSApplication {
 private enum EditFocus {
     private static var previousApp: NSRunningApplication?
     private(set) static var isEditing = false
+    /// Edits currently open. Normally 0 or 1, but starting an edit on a second
+    /// item ends the first one after the second has begun, so for a moment both
+    /// exist. Ending the first must not clear the second's state.
+    private static var openEdits = 0
 
     /// Activates Psst and waits until the panel is the key window and has been
     /// stable for about 100 ms (activation can briefly flap). Returns false if
@@ -378,6 +386,7 @@ private enum EditFocus {
                 if stableChecks >= 4 {
                     if let previous { previousApp = previous }
                     isEditing = true
+                    openEdits += 1
                     return true
                 }
             } else {
@@ -390,7 +399,31 @@ private enum EditFocus {
         return false
     }
 
+    /// Set while the user is ending an edit on purpose (a click on blank space).
+    /// Taking focus away from the text view ends its edit synchronously, and
+    /// that path doesn't know the user meant it, so it consults this.
+    private static var deliberateReason: String?
+
+    /// Ends the active edit as a deliberate act: saves it and returns focus to
+    /// the previous app.
+    static func endDeliberately(reason: String, _ action: () -> Void) {
+        deliberateReason = reason
+        action()
+        deliberateReason = nil
+    }
+
+    /// The reason and focus behaviour to use for an edit that is ending now.
+    static func resolve(reason: String, restoreFocus: Bool) -> (reason: String, restoreFocus: Bool) {
+        if let deliberateReason { return (deliberateReason, true) }
+        return (reason, restoreFocus)
+    }
+
     static func finish(reason: String, restoreFocus: Bool) {
+        openEdits = max(0, openEdits - 1)
+        if openEdits > 0 {
+            editLog.notice("edit ended: \(reason, privacy: .public), another edit is open")
+            return
+        }
         let target = previousApp
         let wasActive = NSApp.isActive
         isEditing = false

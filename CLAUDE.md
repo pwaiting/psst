@@ -75,12 +75,16 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
   Persistence.swift              ItemStorage, FileItemStorage (atomic + .bak),
                                  InMemoryItemStorage (tests)
   NudgeScheduler.swift           Pure repeat/escalation logic, NudgeSettings
+  InlineEditPolicy.swift         Pure rules for inline editing (caret, clicks)
 Psst/
   PsstApp.swift                  MenuBarExtra (bell) with temporary test menu
   AppDelegate.swift              Owns store + PanelController; startup errors
   Panel/FloatingPanel.swift      Non-activating, floating, all-Spaces NSPanel
   Panel/PanelController.swift    Show / bring to front / slide in / on-screen
   Views/PanelView.swift          SwiftUI panel, EditableTitle, EditFocus
+  Views/InlineTextEditor.swift   NSTextView-based multi-line editor (owns focus,
+                                 caret and height; replaced SwiftUI TextField)
+  Logging.swift                  Shared Loggers (PsstLog.panel / PsstLog.edit)
   Views/PriorityStyle.swift      Colours per priority (adaptive)
 ```
 
@@ -90,6 +94,15 @@ Notes on the panel:
   the user's app. Typing needs a key window, so an inline edit activates Psst
   (`EditFocus.begin`) and remembers the previous app.
 - `FirstMouseHostingView` accepts the first click even when Psst is inactive.
+- The edit field is an `NSTextView` (TextKit 1) wrapped in `InlineTextEditor`,
+  sized via `sizeThatFits` so every wrapped line shows. It takes first
+  responder itself, puts the caret at the end, and ignores the second click of
+  the double-click that opened it. Losing first responder ends the edit
+  (synchronously), so deliberate ends (blank click) go through
+  `EditFocus.endDeliberately`. `EditFocus.openEdits` keeps a hand-off between
+  two items from clearing the new edit's state.
+- `FloatingPanel.sendEvent` logs every left mouseDown (edit category) so a lost
+  click can be told apart from a click the view ignored.
 - Dragging works only from the top strip of the panel, not from inside the card
   (known, low priority).
 
@@ -107,7 +120,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (39 at the time of writing):
+Run the model tests (49 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -121,7 +134,9 @@ Read the app's logs (subsystem `com.pwaiting.Psst`; categories `appearance`,
 /usr/bin/log show --last 10m --predicate 'subsystem == "com.pwaiting.Psst" AND category == "edit"'
 ```
 
-Logs must never contain item text.
+Logs must not contain item text, with one temporary exception: the `edit`
+category logs a short excerpt of the text (`PsstLog.edit`) while the multi-line
+edit bug is chased. Remove those excerpts once editing is confirmed reliable.
 
 ## Status
 
@@ -129,8 +144,9 @@ Milestones 1 to 3 are done, plus fixes for vanishing items, inline editing,
 dark mode and the double-click-to-edit race. Nothing is pushed.
 
 Open issue: inline editing on the large, multi-line Urgent focus item was
-still flaky after commit 4789f58 (edit field showing only the first line, or
-no field until a second click). Being fixed before milestone 4.
+flaky after commit 4789f58 (edit field showing only the first line, or no
+field until a second click). The SwiftUI TextField was replaced by an
+NSTextView editor; **awaiting the user's hand-test** before milestone 4.
 
 ## Milestones
 

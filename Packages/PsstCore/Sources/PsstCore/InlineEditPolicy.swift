@@ -27,6 +27,51 @@ public enum InlineEditPolicy {
             && secondsSinceFieldShown < doubleClickInterval
     }
 
+    /// What to do with a click on blank panel space while an edit is open.
+    public enum BlankClickOutcome: Equatable, Sendable {
+        /// The click is part of opening the edit. Leave the edit alone.
+        case ignore
+        /// The user clicked away on purpose. Save and close the edit.
+        case endEdit
+    }
+
+    /// Decides whether a click on blank space really means "I'm done editing".
+    ///
+    /// It doesn't if it is the tail of the double-click that opened the edit:
+    /// its mouse-down can land before the field exists, so the panel sees a
+    /// click on nothing. Any click within `doubleClickInterval` of the click that
+    /// started the edit is treated that way. A click inside the item being
+    /// edited is never "blank".
+    ///
+    /// - Parameter secondsSinceOpeningClick: nil if unknown, which counts as
+    ///   long ago.
+    public static func blankClickOutcome(
+        clickLandedInEditedItem: Bool,
+        secondsSinceOpeningClick: TimeInterval?,
+        doubleClickInterval: TimeInterval
+    ) -> BlankClickOutcome {
+        if clickLandedInEditedItem { return .ignore }
+        if let elapsed = secondsSinceOpeningClick, elapsed >= 0, elapsed < doubleClickInterval {
+            return .ignore
+        }
+        return .endEdit
+    }
+
+    /// Whether ending an edit should hand keyboard focus back to the app the user
+    /// was in before.
+    ///
+    /// Only if Psst was *not* the active app when the edit started: then Psst
+    /// took focus for the edit and gives it back. If Psst was already active,
+    /// the user was already here, and switching apps would only throw their
+    /// keyboard somewhere they didn't choose. Ending an edit by switching away
+    /// yourself is never "deliberate", so it never restores.
+    public static func shouldRestoreFocus(
+        psstWasActiveWhenEditStarted: Bool,
+        endedDeliberately: Bool
+    ) -> Bool {
+        endedDeliberately && !psstWasActiveWhenEditStarted
+    }
+
     /// A short one-line excerpt of an item's text for diagnostic logs. Line
     /// breaks show as "⏎" so wrapped and multi-line text can be told apart.
     public static func logPreview(_ text: String, limit: Int = 60) -> String {

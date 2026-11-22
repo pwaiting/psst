@@ -56,10 +56,13 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
   to a chosen time).
 - **Undo.** A 10-second Undo bar after Done.
 - **Inline editing.** Single or double click on item text starts an edit.
-  Return or a blank click saves; Esc cancels; blank edits are rejected. Focus
-  returns to the previous app only when the user ends an edit deliberately
-  (Return, Esc, blank click), never when the edit ends because they switched
-  apps.
+  Return or a blank click saves; Esc cancels; blank edits are rejected. The
+  edit starts on mouseDown (immediately if Psst is already active). Focus
+  returns to the previous app only if the user ends the edit deliberately
+  (Return, Esc, blank click) AND Psst was NOT active when the edit started. If
+  Psst was already active, ending an edit never switches apps. A click within
+  `NSEvent.doubleClickInterval` of the click that opened an edit is part of
+  opening it, never a "blank click".
 - **Appearance.** Panel follows the system appearance (dark mode confirmed).
 - **Lifecycle.** Relaunching the app brings the panel to front. Closing the
   panel hides it. Quit only from the bell menu.
@@ -81,7 +84,10 @@ Psst/
   AppDelegate.swift              Owns store + PanelController; startup errors
   Panel/FloatingPanel.swift      Non-activating, floating, all-Spaces NSPanel
   Panel/PanelController.swift    Show / bring to front / slide in / on-screen
-  Views/PanelView.swift          SwiftUI panel, EditableTitle, EditFocus
+  Panel/EditFocus.swift          Keyboard focus for edits: records each click's
+                                 state at mouseDown, starts/ends edits, decides
+                                 whether focus goes back to the previous app
+  Views/PanelView.swift          SwiftUI panel, EditableTitle
   Views/InlineTextEditor.swift   NSTextView-based multi-line editor (owns focus,
                                  caret and height; replaced SwiftUI TextField)
   Logging.swift                  Shared Loggers (PsstLog.panel / PsstLog.edit)
@@ -97,7 +103,10 @@ Notes on the panel:
 - The edit field is an `NSTextView` (TextKit 1) wrapped in `InlineTextEditor`,
   sized via `sizeThatFits` so every wrapped line shows. It takes first
   responder itself, puts the caret at the end, and ignores the second click of
-  the double-click that opened it. Losing first responder ends the edit
+  the double-click that opened it. `FloatingPanel.sendEvent` records each first
+  click's state (was Psst active? who was frontmost?) before anything reacts,
+  because `frontmostApplication` lags and Psst may have activated by the time
+  the tap handler runs. Losing first responder ends the edit
   (synchronously), so deliberate ends (blank click) go through
   `EditFocus.endDeliberately`. `EditFocus.openEdits` keeps a hand-off between
   two items from clearing the new edit's state.
@@ -120,7 +129,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (49 at the time of writing):
+Run the model tests (54 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -144,9 +153,14 @@ Milestones 1 to 3 are done, plus fixes for vanishing items, inline editing,
 dark mode and the double-click-to-edit race. Nothing is pushed.
 
 Open issue: inline editing on the large, multi-line Urgent focus item was
-flaky after commit 4789f58 (edit field showing only the first line, or no
-field until a second click). The SwiftUI TextField was replaced by an
-NSTextView editor; **awaiting the user's hand-test** before milestone 4.
+flaky after commit 4789f58. Commit 4bfbe01 replaced the SwiftUI TextField with
+an NSTextView editor (fixed opening from another app, single click). Its
+hand-test showed double-click while Psst was already active still failed: the
+second click landed before the field existed, was treated as a blank click,
+ended the edit and restored focus to the previous app. Fixed by starting on
+mouseDown, the blank-click rule and the wasActive rule above. **Awaiting the
+user's hand-test**, which must include a 3+ line wrapped item (the original
+wrapped-text bug is still untested), before milestone 4.
 
 ## Milestones
 

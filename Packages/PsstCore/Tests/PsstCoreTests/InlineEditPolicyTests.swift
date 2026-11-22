@@ -63,4 +63,62 @@ import Testing
         let preview = InlineEditPolicy.logPreview("📞📞📞", limit: 2)
         #expect(preview == "📞📞…")
     }
+
+    // MARK: - Blank clicks and focus restore, as whole scenarios
+
+    private let interval: TimeInterval = 0.5
+
+    /// What a click on empty space does `seconds` after the click that opened the edit.
+    private func blankClick(after seconds: TimeInterval?, insideItem: Bool = false) -> InlineEditPolicy.BlankClickOutcome {
+        InlineEditPolicy.blankClickOutcome(
+            clickLandedInEditedItem: insideItem,
+            secondsSinceOpeningClick: seconds,
+            doubleClickInterval: interval
+        )
+    }
+
+    @Test func doubleClickWhilePsstIsActive() {
+        // Click 2 lands ~80ms after click 1, before the field exists, so the
+        // panel sees it as a click on blank space. It must not end the edit...
+        #expect(blankClick(after: 0.08) == .ignore)
+        // ...and when the user later finishes, focus stays put: Psst was
+        // already the active app.
+        #expect(!InlineEditPolicy.shouldRestoreFocus(psstWasActiveWhenEditStarted: true, endedDeliberately: true))
+    }
+
+    @Test func doubleClickFromAnotherApp() {
+        // Both mouse-downs can arrive together; the second is still swallowed.
+        #expect(blankClick(after: 0.0) == .ignore)
+        #expect(blankClick(after: 0.15) == .ignore)
+        // Finishing deliberately gives the keyboard back to the app the user left.
+        #expect(InlineEditPolicy.shouldRestoreFocus(psstWasActiveWhenEditStarted: false, endedDeliberately: true))
+    }
+
+    @Test func blankClickAfterTheDoubleClickIntervalEndsTheEdit() {
+        #expect(blankClick(after: 0.5) == .endEdit)
+        #expect(blankClick(after: 2) == .endEdit)
+        // An unknown opening time never traps the user in an edit.
+        #expect(blankClick(after: nil) == .endEdit)
+        // A clock that went backwards doesn't either.
+        #expect(blankClick(after: -1) == .endEdit)
+    }
+
+    @Test func aClickInsideTheEditedItemIsNeverBlank() {
+        #expect(blankClick(after: 5, insideItem: true) == .ignore)
+        #expect(blankClick(after: nil, insideItem: true) == .ignore)
+    }
+
+    @Test func focusIsRestoredOnlyWhenPsstWasNotActiveAndTheUserEndedTheEdit() {
+        for (wasActive, deliberate, expected) in [
+            (false, true, true),    // came from another app, user is done: give focus back
+            (false, false, false),  // came from another app, but the user switched away themselves
+            (true, true, false),    // Psst was already active: never switch apps
+            (true, false, false),
+        ] {
+            #expect(
+                InlineEditPolicy.shouldRestoreFocus(psstWasActiveWhenEditStarted: wasActive, endedDeliberately: deliberate) == expected,
+                "wasActive=\(wasActive) deliberate=\(deliberate)"
+            )
+        }
+    }
 }

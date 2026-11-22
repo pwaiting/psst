@@ -99,6 +99,12 @@ private struct PanelContent: View {
         .contentShape(Rectangle())
         .onTapGesture {
             guard EditFocus.isEditing else { return }
+            // The tail of the double-click that opened the edit can land here
+            // before the field exists. That is not the user clicking away.
+            guard EditFocus.blankClickOutcome(for: NSApp.currentEvent) == .endEdit else {
+                editLog.notice("blank click ignored: part of opening the edit")
+                return
+            }
             EditFocus.endDeliberately(reason: "blank click") {
                 NSApp.floatingPanel?.makeFirstResponder(nil)
             }
@@ -245,36 +251,54 @@ private struct EditableTitle: View {
                     // The whole line is the click target, not just the glyphs.
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
-                    .onTapGesture {
-                        let clicks = NSApp.currentEvent?.clickCount ?? 0
-                        let wasActive = NSApp.isActive
-                        let panelKey = NSApp.floatingPanel?.isKeyWindow ?? false
-                        editLog.notice("edit attempt: clicks=\(clicks) appActive=\(wasActive, privacy: .public) panelKey=\(panelKey, privacy: .public) editing=\(isEditing, privacy: .public) starting=\(isStarting, privacy: .public)")
-                        // The first click of a quick double-click starts the edit;
-                        // the second must not start another.
-                        guard !isEditing, !isStarting else { return }
-                        isStarting = true
-                        Task { @MainActor in
-                            defer { isStarting = false }
-                            let began = Date()
-                            // Show the field only once Psst really holds the keyboard.
-                            // Otherwise typing would go to whatever app is behind the
-                            // panel. If focus can't be had, don't start, and don't
-                            // move the user's focus anywhere either.
-                            guard await EditFocus.begin() else {
-                                editLog.notice("edit not started: could not get keyboard focus (wasActive=\(wasActive, privacy: .public))")
-                                return
-                            }
-                            draft = title
-                            isEditing = true
-                            let ms = Int(Date().timeIntervalSince(began) * 1000)
-                            editLog.notice("edit started after \(ms)ms (wasActive=\(wasActive, privacy: .public))")
-                        }
-                    }
+                    // Starts on mouse-down, not on release, so the edit is there
+                    // before the second click of a quick double-click arrives.
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { _ in startEdit() })
                     .help("Click to edit")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Opens the editor. Called as soon as the mouse goes down on the text.
+    private func startEdit() {
+        let event = NSApp.currentEvent
+        let clicks = event?.clickCount ?? 0
+        let wasActive = EditFocus.clickWasWhileActive
+        let panelKey = NSApp.floatingPanel?.isKeyWindow ?? false
+        // Dragging calls this repeatedly; only the press itself is worth logging.
+        if event?.type == .leftMouseDown {
+            editLog.notice("edit attempt: clicks=\(clicks) startedActive=\(wasActive, privacy: .public) panelKey=\(panelKey, privacy: .public) editing=\(isEditing, privacy: .public) starting=\(isStarting, privacy: .public)")
+        }
+        // The first click of a quick double-click starts the edit;
+        // the second must not start another.
+        guard !isEditing, !isStarting else { return }
+
+        // Psst already holds the keyboard: open the field at once.
+        if EditFocus.beginIfReady() {
+            draft = title
+            isEditing = true
+            editLog.notice("edit started immediately (startedActive=\(wasActive, privacy: .public))")
+            return
+        }
+
+        // Otherwise show the field only once Psst really holds the keyboard.
+        // Typing would otherwise go to whatever app is behind the panel. If
+        // focus can't be had, don't start, and don't move the user's focus
+        // anywhere either.
+        isStarting = true
+        Task { @MainActor in
+            defer { isStarting = false }
+            let began = Date()
+            guard await EditFocus.begin() else {
+                editLog.notice("edit not started: could not get keyboard focus (startedActive=\(wasActive, privacy: .public))")
+                return
+            }
+            draft = title
+            isEditing = true
+            let ms = Int(Date().timeIntervalSince(began) * 1000)
+            editLog.notice("edit started after \(ms)ms (startedActive=\(wasActive, privacy: .public))")
+        }
     }
 
     private func commit(reason: String, restoreFocus: Bool) {
@@ -342,98 +366,3 @@ private struct SaveErrorBanner: View {
             .background(Color.yellow.opacity(0.3))
     }
 }
-
-private extension NSApplication {
-    /// The floating panel. Looked up by type because `keyWindow` is nil while
-    /// the app is inactive, which is the normal state for this panel.
-    var floatingPanel: FloatingPanel? {
-        windows.lazy.compactMap { $0 as? FloatingPanel }.first
-    }
-}
-
-/// Takes keyboard focus for an inline edit and, when the user finishes
-/// deliberately, gives it back.
-///
-/// The panel normally never activates Psst, so clicking it doesn't disturb the
-/// app the user is working in. Typing needs a real key window, so an edit
-/// activates Psst and remembers who had focus.
-///
-/// Focus goes back to that app only when the user ends the edit on purpose
-/// (Return, Esc, a click on blank space). If the edit ends for any other
-/// reason, such as the user switching apps or a focus glitch, their current
-/// app is left alone: bouncing focus around is worse than staying put.
-@MainActor
-private enum EditFocus {
-    private static var previousApp: NSRunningApplication?
-    private(set) static var isEditing = false
-    /// Edits currently open. Normally 0 or 1, but starting an edit on a second
-    /// item ends the first one after the second has begun, so for a moment both
-    /// exist. Ending the first must not clear the second's state.
-    private static var openEdits = 0
-
-    /// Activates Psst and waits until the panel is the key window and has been
-    /// stable for about 100 ms (activation can briefly flap). Returns false if
-    /// that doesn't happen within a second, in which case no edit starts.
-    static func begin() async -> Bool {
-        guard let panel = NSApp.floatingPanel else { return false }
-        let front = NSWorkspace.shared.frontmostApplication
-        let previous = (front?.processIdentifier != ProcessInfo.processInfo.processIdentifier) ? front : nil
-
-        var stableChecks = 0
-        for _ in 0..<40 {
-            if NSApp.isActive && panel.isKeyWindow {
-                stableChecks += 1
-                if stableChecks >= 4 {
-                    if let previous { previousApp = previous }
-                    isEditing = true
-                    openEdits += 1
-                    return true
-                }
-            } else {
-                stableChecks = 0
-                if !NSApp.isActive { NSApp.activate() }
-                panel.makeKey()
-            }
-            try? await Task.sleep(for: .milliseconds(25))
-        }
-        return false
-    }
-
-    /// Set while the user is ending an edit on purpose (a click on blank space).
-    /// Taking focus away from the text view ends its edit synchronously, and
-    /// that path doesn't know the user meant it, so it consults this.
-    private static var deliberateReason: String?
-
-    /// Ends the active edit as a deliberate act: saves it and returns focus to
-    /// the previous app.
-    static func endDeliberately(reason: String, _ action: () -> Void) {
-        deliberateReason = reason
-        action()
-        deliberateReason = nil
-    }
-
-    /// The reason and focus behaviour to use for an edit that is ending now.
-    static func resolve(reason: String, restoreFocus: Bool) -> (reason: String, restoreFocus: Bool) {
-        if let deliberateReason { return (deliberateReason, true) }
-        return (reason, restoreFocus)
-    }
-
-    static func finish(reason: String, restoreFocus: Bool) {
-        openEdits = max(0, openEdits - 1)
-        if openEdits > 0 {
-            editLog.notice("edit ended: \(reason, privacy: .public), another edit is open")
-            return
-        }
-        let target = previousApp
-        let wasActive = NSApp.isActive
-        isEditing = false
-        previousApp = nil
-        var restored = false
-        if restoreFocus, wasActive, let target, !target.isTerminated {
-            target.activate()
-            restored = true
-        }
-        editLog.notice("edit ended: \(reason, privacy: .public), restoredFocus=\(restored, privacy: .public)")
-    }
-}
-

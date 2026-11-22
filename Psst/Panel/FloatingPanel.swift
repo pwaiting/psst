@@ -39,6 +39,7 @@ final class FloatingPanel: NSPanel {
     /// here but no "edit attempt" follows, the view didn't act on it.
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown {
+            EditFocus.noteMouseDown(clickCount: event.clickCount)
             PsstLog.edit.notice("panel mouseDown: clicks=\(event.clickCount) appActive=\(NSApp.isActive, privacy: .public) panelKey=\(self.isKeyWindow, privacy: .public)")
         }
         super.sendEvent(event)

@@ -1,8 +1,8 @@
 # Milestone 5: priority tiers live
 
 Status: **plan approved. Step 0 (spike) done and accepted; results below under
-"Step 0 results". Steps 1 to 7 (PsstCore) are being built, one commit each; step
-8 onward waits for the user's go-ahead.** Nothing is pushed.
+"Step 0 results". Steps 1 to 7 (all of PsstCore) are done, one commit each, 195
+tests passing; step 8 onward waits for the user's go-ahead.** Nothing is pushed.
 
 ## What changed in the second revision
 
@@ -267,6 +267,12 @@ never a double sound; Psst plays its own.
   (the count reaches 3), then repeats every 10 minutes at standard Urgent
   volume; it is loud 3 intervals later, at +150. (The count restarts at
   promotion: confirmed.)
+- **Backwards clock changes:** `repairClocks` sets a `lastNudgedAt` (or, for an
+  item never nudged, a capture time) that lies in the future to "now", so the
+  item repeats one interval after the change instead of staying silent until the
+  old time comes round again. The engine calls it on every run (the app also
+  runs on `NSSystemClockDidChange` and its heartbeat). A forward jump is just a
+  late nudge.
 - **Due time:** never nudged is `createdAt + interval`; nudged is
   `lastNudgedAt + interval`; snoozed is `snoozedUntil` (nudges on expiry, then
   repeats from that nudge). Normal items have no due time. Capture's silent
@@ -327,9 +333,11 @@ from outside:
    dropped meanwhile, so a stale hold can never forgive a later nudge.
 
 `nextWake()` tells the app when to run again: `.at(date)` for the next due item
-(excluding anything held), `.poll(10 s)` while anything is held for presence,
-whichever is soonest, or `.none`. An Urgent delivered in the uncounted band needs
-no polling.
+(excluding anything held), `.poll(at:)` while anything is held for presence (the
+date is 10 seconds from now, or the next item that isn't held if that is sooner),
+or `.none` (the type is `NudgeWake`). An Urgent delivered in the uncounted band
+needs no polling. `run()` returns a `NudgeRun` (the nudges, the `DeliveryPlan`,
+the presence sample used and the held ids) so the app can log without item text.
 
 ### Delivery plan (`NudgeDelivery`, new, pure)
 
@@ -340,8 +348,9 @@ From one pass's nudges (plus the deferred ids) it returns:
   of stale sounds after wake, relaunch or return.
 - `showPanel`: true if there is any nudge (the app slides in or fronts the
   panel).
-- `pulse`: item ids to highlight (every nudged item; escalated items keep
-  pulsing).
+- `highlight`: item ids to flash briefly (every nudged item, most urgent first).
+  The lasting pulse of an escalated Urgent is derived from the item
+  (`NudgeScheduler.intensity`), not from the plan.
 - `notifications`: one per item (identifier is the item id, so a repeat
   replaces the previous banner instead of stacking); if a pass has more than 3
   nudges, one summary notification (count only, no text) instead. Held items
@@ -360,7 +369,9 @@ rules, all tested (including a DST change and midnight):
   when it is today's 08:00 and the label reads "This morning".
 - A picked time must be in the future; the store already rejects anything else
   with `SnoozeError.timeNotInFuture` and the picker disables Snooze until it is
-  valid.
+  valid (`SnoozeChoices.isValidPickedTime`).
+- The menu order is fixed (15 minutes, 1 hour, this evening, tomorrow morning),
+  not chronological: around 17:30 "This evening" is sooner than "In 1 hour".
 
 ### Login item policy (`LoginItemPolicy`, new, tiny)
 
@@ -374,7 +385,9 @@ real `SMAppService` calls stay in the app layer.
 `processDueNudges(_ context:)` persists before returning; the app delivers only
 after the save, so a crash between can lose one delivery at most and never
 double-fires (the next repeat comes within one interval). It gains
-`nextNudgeDate(context:)`. `reopen` and `setPriority` restart the clock (G).
+`nextNudgeDate(context:)`, plus read-only helpers for the engine (`currentDate()`,
+`dueItems()`) and `repairClocks()` (saves only if something changed). `reopen`
+and `setPriority` restart the clock (G).
 `snooze` clears the ignore count (the internal reset), `gotIt(_:)` is new (see
 the scheduler), and the old public `acknowledge` is removed so nothing outside
 Done, Snooze and `setPriority` can reset the count.
@@ -509,8 +522,11 @@ Engine (fake clock, fake `IdleSource`):
   held change nothing.
 - Return after several intervals: one nudge per item, uncounted, ignore count
   unchanged, one sound.
-- Return after only a 6-minute hold (lateness under the tolerance): still not
-  counted (the `forgiving` set, not lateness, does it).
+- Return after a hold shorter than the late tolerance (90 s): still not counted
+  (the `forgiving` set, not lateness, does it). The reverse also holds: ordinary
+  lateness with nothing held is left to the scheduler's tolerance.
+- Idle, locked and wake logic is also run through mutation checks (breaking the
+  forgiveness, the Urgent band or a boundary makes tests fail).
 - An Alert at 2 ignored, held for hours, returns: still Alert, still 2. An
   Urgent at 2 ignored, held (locked) for hours: no escalation on return.
 - A hold for an item that is then marked Done or snoozed is dropped, so it can't
@@ -518,9 +534,9 @@ Engine (fake clock, fake `IdleSource`):
 - Nothing due records nothing, so a later on-time nudge isn't wrongly
   forgiven.
 - A failing `IdleSource` counts as present.
-- `nextWake()`: `.at(date)` normally, `.poll(10 s)` while anything is held for
-  presence, `.none` when nothing will ever be due, and no polling for an Urgent
-  delivered uncounted.
+- `nextWake()`: `.at(date)` normally, `.poll(at:)` ten seconds ahead while
+  anything is held for presence (sooner if a non-held item is due sooner), `.none`
+  when nothing will ever be due, and no polling for an Urgent delivered uncounted.
 
 Delivery plan: one sound per pass, loudest wins; more than 3 nudges makes one
 summary notification; per-item notification identifiers are stable; held items

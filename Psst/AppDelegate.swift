@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        EditFocus.startTracking()
         let controller = PanelController(store: store)
         panelController = controller
         reportLoadOutcome()

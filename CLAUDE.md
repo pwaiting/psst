@@ -78,15 +78,18 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
   Persistence.swift              ItemStorage, FileItemStorage (atomic + .bak),
                                  InMemoryItemStorage (tests)
   NudgeScheduler.swift           Pure repeat/escalation logic, NudgeSettings
-  InlineEditPolicy.swift         Pure rules for inline editing (caret, clicks)
+  InlineEditPolicy.swift         Pure rules for inline editing (caret, clicks,
+                                 where a gesture began, focus restore)
+  ActivationHistory.swift        Pure record of app activation order (pids)
 Psst/
   PsstApp.swift                  MenuBarExtra (bell) with temporary test menu
   AppDelegate.swift              Owns store + PanelController; startup errors
   Panel/FloatingPanel.swift      Non-activating, floating, all-Spaces NSPanel
   Panel/PanelController.swift    Show / bring to front / slide in / on-screen
-  Panel/EditFocus.swift          Keyboard focus for edits: records each click's
-                                 state at mouseDown, starts/ends edits, decides
-                                 whether focus goes back to the previous app
+  Panel/EditFocus.swift          Keyboard focus for edits: records inactive
+                                 clicks at mouseDown and app activations, starts
+                                 and ends edits, decides whether focus goes
+                                 back to the previous app
   Views/PanelView.swift          SwiftUI panel, EditableTitle
   Views/InlineTextEditor.swift   NSTextView-based multi-line editor (owns focus,
                                  caret and height; replaced SwiftUI TextField)
@@ -103,9 +106,17 @@ Notes on the panel:
 - The edit field is an `NSTextView` (TextKit 1) wrapped in `InlineTextEditor`,
   sized via `sizeThatFits` so every wrapped line shows. It takes first
   responder itself, puts the caret at the end, and ignores the second click of
-  the double-click that opened it. `FloatingPanel.sendEvent` records each first
-  click's state (was Psst active? who was frontmost?) before anything reacts,
-  because `frontmostApplication` lags and Psst may have activated by the time
+  the double-click that opened it. Clicking the panel from another app first
+  only activates Psst, and the click that opens the edit arrives afterwards
+  already "active" (AppKit redelivers the activating click: a 2-click gesture
+  logs four mouseDowns, `1` inactive then `2`,`1`,`2`; nothing in Psst posts
+  events, so do NOT dedupe them, the redelivered `1` is what starts the edit).
+  So `FloatingPanel.sendEvent` records every click that reaches the panel while
+  Psst is inactive; an edit starting within the double-click interval of one
+  counts as `startedActive=false`. The app to return to comes from
+  `ActivationHistory` fed by `NSWorkspace.didActivateApplicationNotification`
+  (`EditFocus.startTracking()` at launch), not from `frontmostApplication`,
+  which lags and may already say Psst by the time the tap handler runs.
   the tap handler runs. Losing first responder ends the edit
   (synchronously), so deliberate ends (blank click) go through
   `EditFocus.endDeliberately`. `EditFocus.openEdits` keeps a hand-off between
@@ -129,7 +140,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (54 at the time of writing):
+Run the model tests (63 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -152,15 +163,16 @@ edit bug is chased. Remove those excerpts once editing is confirmed reliable.
 Milestones 1 to 3 are done, plus fixes for vanishing items, inline editing,
 dark mode and the double-click-to-edit race. Nothing is pushed.
 
-Open issue: inline editing on the large, multi-line Urgent focus item was
-flaky after commit 4789f58. Commit 4bfbe01 replaced the SwiftUI TextField with
-an NSTextView editor (fixed opening from another app, single click). Its
-hand-test showed double-click while Psst was already active still failed: the
-second click landed before the field existed, was treated as a blank click,
-ended the edit and restored focus to the previous app. Fixed by starting on
-mouseDown, the blank-click rule and the wasActive rule above. **Awaiting the
-user's hand-test**, which must include a 3+ line wrapped item (the original
-wrapped-text bug is still untested), before milestone 4.
+Open issue: inline editing was flaky after commit 4789f58 (large wrapped
+Urgent item). Commit 4bfbe01 replaced the SwiftUI TextField with
+an NSTextView editor; 772ad59 fixed double-click while Psst is already active
+(start on mouseDown, blank-click rule). The user confirmed: wrapped 5-7 line
+items edit correctly, from single or double click, Esc/Return/blank click fine,
+one edit at a time, and opening from TextEdit works. Still failing at 772ad59:
+returning focus to TextEdit after an edit begun from TextEdit (startedActive
+was read after activation). Fixed by the inactive-click rule above;
+**awaiting the user's hand-test of C1-C3** (open from TextEdit, then Return,
+then blank click, each returning focus to TextEdit), then milestone 4.
 
 ## Milestones
 

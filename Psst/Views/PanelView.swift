@@ -264,7 +264,7 @@ private struct EditableTitle: View {
     private func startEdit() {
         let event = NSApp.currentEvent
         let clicks = event?.clickCount ?? 0
-        let wasActive = EditFocus.clickWasWhileActive
+        let wasActive = EditFocus.gestureStartedWhileActive
         let panelKey = NSApp.floatingPanel?.isKeyWindow ?? false
         // Dragging calls this repeatedly; only the press itself is worth logging.
         if event?.type == .leftMouseDown {

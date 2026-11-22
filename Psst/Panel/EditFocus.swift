@@ -20,21 +20,28 @@ extension NSApplication {
 /// the edit started (see `InlineEditPolicy.shouldRestoreFocus`). If Psst was
 /// already active, ending an edit never switches apps.
 ///
-/// What Psst's state was is taken from the click's mouse-down, recorded by
-/// `FloatingPanel.sendEvent` before anything reacts to it. Asking later is
-/// unreliable: by then Psst may have activated itself, and
-/// `frontmostApplication` can lag behind.
+/// Whether Psst "was already active" is decided from the gesture's first click,
+/// not from the click that happens to open the edit. Clicking the panel from
+/// another app first only activates Psst; the click that opens the edit arrives
+/// afterwards and sees Psst active. So every click that reaches the panel while
+/// Psst is inactive is recorded (by `FloatingPanel.sendEvent`, before anything
+/// reacts), and an edit that begins within the double-click interval of one
+/// counts as having started in the other app. The app to return to comes from a
+/// history of activations, not from `frontmostApplication`, which lags.
 @MainActor
 enum EditFocus {
-    /// The first click of the most recent click sequence, as it arrived.
-    private struct FirstClick {
+    /// A click that reached the panel while Psst was inactive.
+    private struct InactiveClick {
         let at: Date
-        let psstWasActive: Bool
-        /// The app that had focus, when Psst wasn't active.
+        /// The app that had focus before Psst.
         let previousApp: NSRunningApplication?
     }
 
-    private static var firstClick: FirstClick?
+    private static var lastInactiveClick: InactiveClick?
+    private static var lastFirstClickAt: Date?
+    private static var activations = ActivationHistory()
+    private static var activationObserver: NSObjectProtocol?
+
     private static var previousApp: NSRunningApplication?
     private static var psstWasActiveWhenEditStarted = false
     /// When the click that started the current edit arrived.
@@ -50,21 +57,58 @@ enum EditFocus {
     /// that path doesn't know the user meant it, so it consults this.
     private static var deliberateReason: String?
 
-    // MARK: - Recording clicks
+    // MARK: - Recording activations and clicks
+
+    private static var ownPID: Int32 { ProcessInfo.processInfo.processIdentifier }
+
+    /// Starts remembering which apps come to the front. Call once at launch.
+    static func startTracking() {
+        guard activationObserver == nil else { return }
+        if let front = NSWorkspace.shared.frontmostApplication {
+            activations.record(front.processIdentifier)
+        }
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            MainActor.assumeIsolated { activations.record(app.processIdentifier) }
+        }
+    }
+
+    /// The app the user was in before Psst: the most recently activated app that
+    /// is still running and isn't Psst.
+    private static func appBeforePsst() -> NSRunningApplication? {
+        for pid in activations.recent(excluding: ownPID) {
+            if let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated { return app }
+        }
+        return nil
+    }
 
     /// Called for every left mouse-down on the panel, before any view sees it.
     static func noteMouseDown(clickCount: Int) {
-        guard clickCount == 1 else { return }
-        let active = NSApp.isActive
-        let front = NSWorkspace.shared.frontmostApplication
-        let other = (front?.processIdentifier != ProcessInfo.processInfo.processIdentifier) ? front : nil
-        firstClick = FirstClick(at: Date(), psstWasActive: active, previousApp: active ? nil : other)
+        let now = Date()
+        if clickCount == 1 { lastFirstClickAt = now }
+        if !NSApp.isActive {
+            lastInactiveClick = InactiveClick(at: now, previousApp: appBeforePsst())
+        }
     }
 
-    /// Whether Psst was the active app when the current click sequence began.
-    static var clickWasWhileActive: Bool {
-        firstClick?.psstWasActive ?? NSApp.isActive
+    /// The most recent inactive click, if it is recent enough to be part of the
+    /// gesture that is opening an edit now.
+    private static var gestureStartClick: InactiveClick? {
+        guard let click = lastInactiveClick else { return nil }
+        let startedActive = InlineEditPolicy.psstWasActiveWhenEditStarted(
+            secondsSinceInactiveClick: Date().timeIntervalSince(click.at),
+            doubleClickInterval: NSEvent.doubleClickInterval
+        )
+        return startedActive ? nil : click
     }
+
+    /// Whether Psst was already the active app when the gesture that is opening
+    /// an edit now began.
+    static var gestureStartedWhileActive: Bool { gestureStartClick == nil }
 
     // MARK: - Starting an edit
 
@@ -100,13 +144,15 @@ enum EditFocus {
     }
 
     private static func register() {
+        let start = gestureStartClick
         // A hand-off between two items keeps the first edit's focus story: it
         // is still one visit to Psst.
         if openEdits == 0 {
-            psstWasActiveWhenEditStarted = firstClick?.psstWasActive ?? true
-            previousApp = psstWasActiveWhenEditStarted ? nil : firstClick?.previousApp
+            psstWasActiveWhenEditStarted = (start == nil)
+            previousApp = start?.previousApp
         }
-        openingClickAt = firstClick?.at
+        openingClickAt = start?.at ?? lastFirstClickAt
+        lastInactiveClick = nil
         isEditing = true
         openEdits += 1
     }
@@ -147,7 +193,7 @@ enum EditFocus {
             target.activate()
             restored = true
         }
-        PsstLog.edit.notice("edit ended: \(reason, privacy: .public), startedActive=\(startedActive, privacy: .public), restoredFocus=\(restored, privacy: .public)")
+        PsstLog.edit.notice("edit ended: \(reason, privacy: .public), startedActive=\(startedActive, privacy: .public), restoredFocus=\(restored, privacy: .public), previousApp=\(target?.bundleIdentifier ?? "none", privacy: .public)")
     }
 
     // MARK: - Blank clicks

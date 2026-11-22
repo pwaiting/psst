@@ -57,6 +57,28 @@ public enum InlineEditPolicy {
         return .endEdit
     }
 
+    /// Whether Psst was already the active app when the user began the gesture
+    /// that opened an edit.
+    ///
+    /// Clicking the panel from another app first only activates Psst; the click
+    /// that actually opens the edit arrives afterwards, already "active". Looking
+    /// at the state when that second click arrives would wrongly say Psst was
+    /// active all along. Instead, if a click reached the panel while Psst was
+    /// inactive within `doubleClickInterval` before the edit began, the gesture
+    /// started in another app.
+    ///
+    /// - Parameter secondsSinceInactiveClick: how long before the edit began a
+    ///   click last reached the panel while Psst was inactive; nil if none did.
+    public static func psstWasActiveWhenEditStarted(
+        secondsSinceInactiveClick: TimeInterval?,
+        doubleClickInterval: TimeInterval
+    ) -> Bool {
+        guard let elapsed = secondsSinceInactiveClick, elapsed >= 0, elapsed < doubleClickInterval else {
+            return true
+        }
+        return false
+    }
+
     /// Whether ending an edit should hand keyboard focus back to the app the user
     /// was in before.
     ///

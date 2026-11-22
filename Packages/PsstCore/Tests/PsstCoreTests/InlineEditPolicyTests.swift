@@ -121,4 +121,80 @@ import Testing
             )
         }
     }
+
+    // MARK: - Where the gesture began
+
+    /// The whole decision for one edit: did Psst start active, and does ending the
+    /// edit deliberately give focus back?
+    private func restoresFocus(inactiveClickAgo: TimeInterval?) -> Bool {
+        let startedActive = InlineEditPolicy.psstWasActiveWhenEditStarted(
+            secondsSinceInactiveClick: inactiveClickAgo,
+            doubleClickInterval: interval
+        )
+        return InlineEditPolicy.shouldRestoreFocus(psstWasActiveWhenEditStarted: startedActive, endedDeliberately: true)
+    }
+
+    @Test func activatingClickFromAnotherAppThenEditRestoresFocusOnReturnAndBlankClick() {
+        // From the log: the activating click reached the panel while Psst was
+        // inactive, and the edit began ~136ms later, when Psst was already active.
+        #expect(!InlineEditPolicy.psstWasActiveWhenEditStarted(secondsSinceInactiveClick: 0.136, doubleClickInterval: interval))
+        // Return and a blank click both count as the user ending the edit.
+        #expect(restoresFocus(inactiveClickAgo: 0.136))
+        #expect(restoresFocus(inactiveClickAgo: 0))
+        // The edit's own opening-click rule still protects the blank click that follows.
+        #expect(blankClick(after: 0.136) == .ignore)
+        #expect(blankClick(after: 1.5) == .endEdit)
+    }
+
+    @Test func alreadyActiveNeverRestores() {
+        #expect(InlineEditPolicy.psstWasActiveWhenEditStarted(secondsSinceInactiveClick: nil, doubleClickInterval: interval))
+        #expect(!restoresFocus(inactiveClickAgo: nil))
+    }
+
+    @Test func anOldInactiveClickDoesNotMakeALaterEditCountAsFromAnotherApp() {
+        #expect(!restoresFocus(inactiveClickAgo: 0.5))
+        #expect(!restoresFocus(inactiveClickAgo: 30))
+        // A clock that went backwards is treated as "no recent inactive click".
+        #expect(!restoresFocus(inactiveClickAgo: -1))
+    }
+
+    @Test func endingByTheUserSwitchingAwayNeverRestoresEvenFromAnotherApp() {
+        #expect(!InlineEditPolicy.shouldRestoreFocus(psstWasActiveWhenEditStarted: false, endedDeliberately: false))
+    }
+}
+
+@Suite struct ActivationHistoryTests {
+    @Test func returnsTheMostRecentOtherAppFirst() {
+        var history = ActivationHistory()
+        history.record(100)  // TextEdit
+        history.record(200)  // Safari
+        history.record(999)  // Psst
+        #expect(history.recent(excluding: 999) == [200, 100])
+    }
+
+    @Test func psstActivatingDoesNotHideTheAppBeforeIt() {
+        var history = ActivationHistory()
+        history.record(100)
+        history.record(999)
+        history.record(999)
+        #expect(history.recent(excluding: 999).first == 100)
+    }
+
+    @Test func reactivatingAnAppMovesItToTheFront() {
+        var history = ActivationHistory()
+        history.record(100)
+        history.record(200)
+        history.record(100)
+        #expect(history.recent(excluding: 999) == [100, 200])
+    }
+
+    @Test func emptyHistoryHasNoPreviousApp() {
+        #expect(ActivationHistory().recent(excluding: 999).isEmpty)
+    }
+
+    @Test func oldestEntriesAreDroppedAtCapacity() {
+        var history = ActivationHistory(capacity: 3)
+        for pid in [1, 2, 3, 4] as [Int32] { history.record(pid) }
+        #expect(history.recent(excluding: 999) == [4, 3, 2])
+    }
 }

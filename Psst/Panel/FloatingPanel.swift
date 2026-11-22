@@ -40,7 +40,9 @@ final class FloatingPanel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown {
             EditFocus.noteMouseDown(clickCount: event.clickCount)
-            PsstLog.edit.notice("panel mouseDown: clicks=\(event.clickCount) appActive=\(NSApp.isActive, privacy: .public) panelKey=\(self.isKeyWindow, privacy: .public)")
+            // eventNumber and timestamp identify the physical event, so a click
+            // delivered twice can be told from two separate clicks.
+            PsstLog.edit.notice("panel mouseDown: clicks=\(event.clickCount) appActive=\(NSApp.isActive, privacy: .public) panelKey=\(self.isKeyWindow, privacy: .public) event=\(event.eventNumber) t=\(event.timestamp, format: .fixed(precision: 4))")
         }
         super.sendEvent(event)
     }

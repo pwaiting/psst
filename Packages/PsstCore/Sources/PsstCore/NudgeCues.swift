@@ -4,6 +4,20 @@ import Foundation
 /// the item alone, so the rules (Got it is Alert-only, Urgent has no dismiss,
 /// escalation pulses) are tested here rather than inside the panel.
 public struct NudgeCues: Equatable, Sendable {
+    /// The pulsing border around an item while a nudge waits for the user. The
+    /// view draws exactly this and decides nothing itself.
+    public enum Pulse: Equatable, Sendable {
+        /// Nothing waiting: no border.
+        case none
+        /// A nudge is unanswered: a slow pulse in the priority's colour. Stops
+        /// on Got it, Done, Snooze or a priority change; the next nudge brings
+        /// it back.
+        case waitingPulse
+        /// An escalated Urgent is unanswered: faster, thicker and red, so it
+        /// can't be mistaken for an ordinary waiting pulse.
+        case escalatedPulse
+    }
+
     /// The latest nudge hasn't been answered or quieted with Got it: show the
     /// "waiting for you" mark.
     public let awaiting: Bool
@@ -16,8 +30,12 @@ public struct NudgeCues: Equatable, Sendable {
     public let offersGotIt: Bool
     /// Show "Snooze…". Alert and Urgent items; Normal items never nudge.
     public let offersSnooze: Bool
+    /// The border to draw while a nudge is unanswered.
+    public let pulse: Pulse
 
-    public init(item: PsstItem, settings: NudgeSettings) {
+    /// `now` is only used to leave out an item hidden by a snooze that hasn't
+    /// ended: it isn't on screen, so it never pulses.
+    public init(item: PsstItem, settings: NudgeSettings, now: Date) {
         let awaiting = item.isActive && item.showsAwaitingMark
         self.awaiting = awaiting
         self.escalated = item.isActive
@@ -25,5 +43,10 @@ public struct NudgeCues: Equatable, Sendable {
         self.promoted = item.priority == .urgent && item.escalatedAt != nil
         self.offersGotIt = item.isActive && item.priority == .alert && awaiting
         self.offersSnooze = item.isActive && item.priority != .normal
+        if awaiting, item.priority != .normal, !item.isSnoozed(at: now) {
+            self.pulse = self.escalated ? .escalatedPulse : .waitingPulse
+        } else {
+            self.pulse = .none
+        }
     }
 }

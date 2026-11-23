@@ -85,7 +85,7 @@ final class NudgeCoordinator {
             let plan = result.plan
             PsstLog.alert.notice("plan (\(trigger.rawValue, privacy: .public)): sound=\(String(describing: plan.sound), privacy: .public) showPanel=\(plan.showPanel, privacy: .public) notifications=\(plan.notifications.count) held=\(result.held.count)")
             // Saved first (inside the engine), delivered after.
-            if plan.showPanel { panel.nudge(highlight: plan.highlight) }
+            if plan.showPanel { panel.nudge(nudged: plan.highlight) }
             if let cue = plan.sound { sound.play(cue) }
             // Notifications are milestone 5 step 10.
         } else if trigger != .heartbeat && trigger != .timer {

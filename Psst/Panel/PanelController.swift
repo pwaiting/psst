@@ -8,14 +8,13 @@ import PsstCore
 @MainActor
 final class PanelController {
     private let panel: FloatingPanel
-    private let highlights = NudgeHighlights()
     private var appearanceObservation: NSKeyValueObservation?
     private static let edgeMargin: CGFloat = 20
 
     init(store: ItemStore) {
         panel = FloatingPanel(contentSize: NSSize(width: 360, height: 440))
 
-        let hosting = FirstMouseHostingView(rootView: PanelView(store: store, highlights: highlights))
+        let hosting = FirstMouseHostingView(rootView: PanelView(store: store))
         // The panel's size belongs to the user, not to SwiftUI's ideal size.
         hosting.sizingOptions = []
         panel.contentView = hosting
@@ -129,12 +128,11 @@ final class PanelController {
     /// edit or the capture box in progress is undisturbed (`orderFrontRegardless`
     /// doesn't change which window is key).
     ///
-    /// `highlight` lists the nudged items; the panel flashes them for a few
-    /// seconds (a steady border instead of a fade with Reduce Motion), which is
-    /// also what tells the user which card nudged when the panel was already up.
-    func nudge(highlight: [PsstItem.ID]) {
-        highlights.flash(highlight)
-        PsstLog.alert.notice("panel nudge: visible=\(self.panel.isVisible, privacy: .public) key=\(self.panel.isKeyWindow, privacy: .public) items=\(highlight.count)")
+    /// `nudged` lists the items that nudged (only the count is logged). Which
+    /// card is waiting is drawn by the cards themselves: an unanswered nudge
+    /// pulses until it is answered (`NudgeCues.pulse`), so nothing is flashed here.
+    func nudge(nudged: [PsstItem.ID]) {
+        PsstLog.alert.notice("panel nudge: visible=\(self.panel.isVisible, privacy: .public) key=\(self.panel.isKeyWindow, privacy: .public) items=\(nudged.count)")
         slideIn()
     }
 

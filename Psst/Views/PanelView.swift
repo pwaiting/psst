@@ -9,13 +9,12 @@ private let editLog = PsstLog.edit
 /// The floating panel's content: one large focus item, the rest smaller below.
 struct PanelView: View {
     let store: ItemStore
-    let highlights: NudgeHighlights
 
     var body: some View {
         // Re-evaluate periodically so snoozed items reappear when their time
         // comes, even if nothing else changed.
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
-            PanelContent(store: store, highlights: highlights, tick: timeline.date)
+            PanelContent(store: store, tick: timeline.date)
         }
         .frame(minWidth: 300, minHeight: 200)
         .background(Color(nsColor: .windowBackgroundColor))
@@ -30,7 +29,6 @@ private struct RecentlyDone: Equatable {
 
 private struct PanelContent: View {
     let store: ItemStore
-    let highlights: NudgeHighlights
     /// Only here so the view body re-runs on every timeline tick.
     let tick: Date
 
@@ -114,10 +112,7 @@ private struct PanelContent: View {
     }
 
     private func marks(for item: PsstItem) -> ItemMarks {
-        ItemMarks(
-            cues: NudgeCues(item: item, settings: store.settings),
-            flashing: highlights.flashing.contains(item.id)
-        )
+        ItemMarks(cues: NudgeCues(item: item, settings: store.settings, now: store.currentDate()))
     }
 
     private func actions(for item: PsstItem, from source: String) -> ItemActions {
@@ -181,11 +176,9 @@ private struct PanelContent: View {
 
 // MARK: - Cards and rows
 
-/// What an item's card shows about its nudges: the pure cues from PsstCore,
-/// plus whether it just nudged (the short flash).
+/// What an item's card shows about its nudges: the pure cues from PsstCore.
 private struct ItemMarks {
     var cues: NudgeCues
-    var flashing: Bool
 
     var awaiting: Bool { cues.awaiting }
     var escalated: Bool { cues.escalated }
@@ -414,51 +407,51 @@ private struct SnoozePickerPopover: View {
 // MARK: - Nudge cues
 
 private extension View {
-    /// The border that says "this nudged": a few seconds' flash for any item that
-    /// just nudged, and a slow pulse for an escalated Urgent.
+    /// The border that says "a nudge is waiting for you". It draws exactly what
+    /// `NudgeCues.pulse` says: nothing, a slow pulse, or the escalated pulse.
     func nudgeEmphasis(tint: Color, marks: ItemMarks, cornerRadius: CGFloat) -> some View {
-        modifier(NudgeEmphasis(tint: tint, marks: marks, cornerRadius: cornerRadius))
+        overlay {
+            if marks.cues.pulse != .none {
+                PulseBorder(pulse: marks.cues.pulse, tint: tint, cornerRadius: cornerRadius)
+                    // A change between the two kinds starts a fresh animation.
+                    .id(marks.cues.pulse)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 }
 
-private struct NudgeEmphasis: ViewModifier {
+/// A pulsing border. Waiting: slow, in the priority's colour. Escalated:
+/// faster, thicker and always red. With Reduce Motion on nothing moves: the
+/// border is steady (and for escalated, thick and red).
+private struct PulseBorder: View {
+    let pulse: NudgeCues.Pulse
     let tint: Color
-    let marks: ItemMarks
     let cornerRadius: CGFloat
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulseOn = false
+    @State private var bright = false
 
-    /// With Reduce Motion on, nothing moves: an escalated Urgent gets a steady,
-    /// stronger border, and a flash is a steady border for its few seconds.
-    private var borderOpacity: Double {
-        if marks.escalated { return reduceMotion ? 1 : (pulseOn ? 1 : 0.25) }
-        return marks.flashing ? 1 : 0
+    private var escalated: Bool { pulse == .escalatedPulse }
+    private var colour: Color { escalated ? .red : tint }
+    private var width: CGFloat { escalated ? 4 : (reduceMotion ? 2.5 : 2) }
+    /// Seconds from dim to bright.
+    private var halfPeriod: Double { escalated ? 0.45 : 1.3 }
+
+    private var opacity: Double {
+        if reduceMotion { return 1 }
+        return bright ? 1 : (escalated ? 0.2 : 0.3)
     }
 
-    private var borderWidth: CGFloat {
-        marks.escalated ? (reduceMotion ? 4 : 3) : 3
-    }
-
-    private var animation: Animation? {
-        if reduceMotion { return nil }
-        return marks.escalated
-            ? .easeInOut(duration: 1.1).repeatForever(autoreverses: true)
-            : .easeInOut(duration: 0.4)
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .strokeBorder(tint, lineWidth: borderWidth)
-                    .opacity(borderOpacity)
-                    .animation(animation, value: pulseOn)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: marks.flashing)
-                    .allowsHitTesting(false)
-            }
-            .onChange(of: marks.escalated, initial: true) { _, escalated in
-                pulseOn = escalated && !reduceMotion
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius)
+            .strokeBorder(colour, lineWidth: width)
+            .opacity(opacity)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: halfPeriod).repeatForever(autoreverses: true)) {
+                    bright = true
+                }
             }
     }
 }

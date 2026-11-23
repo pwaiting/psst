@@ -56,12 +56,9 @@ public final class ItemStore {
             }
     }
 
-    /// Active items hidden until a snooze or "Later" time.
+    /// Active items hidden until a snooze or "Later" time, soonest first.
     public func snoozedItems() -> [PsstItem] {
-        let current = now()
-        return items
-            .filter { $0.isActive && $0.isSnoozed(at: current) }
-            .sorted { ($0.snoozedUntil ?? .distantFuture) < ($1.snoozedUntil ?? .distantFuture) }
+        SnoozedList.items(from: items, now: now())
     }
 
     public func item(id: PsstItem.ID) -> PsstItem? {
@@ -163,6 +160,17 @@ public final class ItemStore {
             item.snoozedUntil = time
             NudgeScheduler.answer(&item)
         }
+    }
+
+    /// Ends a snooze now, from the snoozed list's "Wake now". It behaves exactly
+    /// like a snooze ending on its own: the item is active and visible again and
+    /// is due, so the next engine run nudges it once (and a Normal item just
+    /// reappears). Does nothing for an item that isn't snoozed (never snoozed,
+    /// already woken, done or dropped).
+    public func wakeNow(_ id: PsstItem.ID) {
+        let time = now()
+        guard let item = item(id: id), item.isActive, item.isSnoozed(at: time) else { return }
+        mutate(id) { $0.snoozedUntil = time }
     }
 
     // MARK: - Nudges

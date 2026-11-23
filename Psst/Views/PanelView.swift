@@ -33,10 +33,12 @@ private struct PanelContent: View {
     let tick: Date
 
     @State private var recentlyDone: RecentlyDone?
+    /// The snoozed list starts collapsed, and collapses again once it is empty.
+    @State private var snoozedExpanded = false
 
     var body: some View {
         let items = store.visibleItems()
-        let snoozedCount = store.snoozedItems().count
+        let snoozed = store.snoozedItems()
 
         VStack(spacing: 0) {
             if store.lastSaveError != nil {
@@ -86,13 +88,18 @@ private struct PanelContent: View {
                 }
             }
 
-            if snoozedCount > 0 {
-                Text("\(snoozedCount) snoozed")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity)
+            if !snoozed.isEmpty {
+                SnoozedSection(
+                    items: snoozed,
+                    now: store.currentDate(),
+                    expanded: $snoozedExpanded,
+                    actions: { actions(for: $0, from: "snoozed list") },
+                    wakeNow: { wakeNow($0) }
+                )
             }
+        }
+        .onChange(of: snoozed.isEmpty) { _, isEmpty in
+            if isEmpty { snoozedExpanded = false }
         }
         // Clicking blank space ends any edit in progress (which saves it).
         // Titles and buttons handle their own clicks first.
@@ -124,6 +131,13 @@ private struct PanelContent: View {
             snoozeAt: { snooze(item, until: $0) },
             snoozeOptions: SnoozeChoices.options(now: store.currentDate())
         )
+    }
+
+    /// Ends a snooze now. The item is due again, so the next engine run (the
+    /// coordinator re-arms on this save) nudges it.
+    private func wakeNow(_ item: PsstItem) {
+        log.notice("wake now item=\(item.id.uuidString, privacy: .public) priority=\(item.priority.rawValue, privacy: .public)")
+        store.wakeNow(item.id)
     }
 
     /// Quiets the nudge in view (Alert only). Doesn't reset the ignore count.
@@ -309,6 +323,7 @@ private struct SnoozeMenuItems: View {
 private struct SnoozeButton: View {
     let actions: ItemActions
     let title: String
+    var size: ControlSize = .large
     @State private var showPicker = false
 
     var body: some View {
@@ -317,7 +332,7 @@ private struct SnoozeButton: View {
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
-        .controlSize(.large)
+        .controlSize(size)
         .fixedSize()
         .accessibilityLabel("Snooze: \(title)")
         .popover(isPresented: $showPicker, arrowEdge: .bottom) {
@@ -389,9 +404,16 @@ private struct SnoozePickerPopover: View {
             )
             .datePickerStyle(.graphical)
             .labelsHidden()
-            HStack {
+            HStack(spacing: 10) {
                 Button("Cancel", action: close)
-                Spacer()
+                Spacer(minLength: 0)
+                // The chosen moment in words, so a stray click on the calendar
+                // shows before it is confirmed.
+                Text(SnoozedList.fullText(picked, now: Date()))
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .accessibilityLabel("Snooze until \(SnoozedList.fullText(picked, now: Date()))")
                 Button("Snooze") {
                     if actions.snoozeAt(picked) { close() }
                 }
@@ -400,7 +422,105 @@ private struct SnoozePickerPopover: View {
             }
         }
         .padding(16)
-        .frame(width: 280)
+        .frame(width: 340)
+    }
+}
+
+// MARK: - Snoozed list
+
+/// The "N snoozed" line as a disclosure, collapsed by default. Expanded, it lists
+/// each snoozed item (soonest first) with Wake now, Done and Snooze….
+private struct SnoozedSection: View {
+    let items: [PsstItem]
+    let now: Date
+    @Binding var expanded: Bool
+    let actions: (PsstItem) -> ItemActions
+    let wakeNow: (PsstItem) -> Void
+
+    private static let listHeight: CGFloat = 220
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                    Text("\(items.count) snoozed")
+                        .font(.caption)
+                }
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(items.count) snoozed")
+            .accessibilityValue(expanded ? "expanded" : "collapsed")
+            .accessibilityHint("Shows or hides the snoozed items")
+
+            if expanded {
+                // A short list sits at its natural height; a long one scrolls.
+                ViewThatFits(in: .vertical) {
+                    list
+                    ScrollView { list }
+                }
+                .frame(maxHeight: Self.listHeight)
+            }
+        }
+    }
+
+    private var list: some View {
+        VStack(spacing: 6) {
+            ForEach(items) { item in
+                SnoozedRow(item: item, now: now, actions: actions(item), wakeNow: { wakeNow(item) })
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+    }
+}
+
+private struct SnoozedRow: View {
+    let item: PsstItem
+    let now: Date
+    let actions: ItemActions
+    let wakeNow: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Circle()
+                    .fill(item.priority.tint)
+                    .frame(width: 8, height: 8)
+                    .accessibilityLabel(item.priority.label)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .font(.callout)
+                        .lineLimit(2)
+                    if let wake = item.snoozedUntil {
+                        Text("Wakes \(SnoozedList.wakeText(wake, now: now))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 8) {
+                Button("Wake now", action: wakeNow)
+                    .help("End the snooze now. It will nudge again straight away.")
+                Button("Done", action: actions.done)
+                SnoozeButton(actions: actions, title: item.title, size: .small)
+            }
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(item.priority.wash, in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .contain)
     }
 }
 

@@ -117,20 +117,23 @@ public final class NudgeEngine {
     public func run() -> NudgeRun {
         store.repairClocks()
 
-        // A pass also takes anything due within the coalescing window, so items
-        // that come due a second or two apart share one pass and one sound.
-        let window = store.settings.coalescingWindow
-        let due = store.dueItems(within: window)
-        let dueIDs = Set(due.map(\.id))
-        guard !due.isEmpty else {
+        // Nothing is truly due: nothing to do. The coalescing window never starts
+        // a pass by itself, or every heartbeat would pull an item in early.
+        let dueNow = store.dueItems()
+        guard !dueNow.isEmpty else {
             heldIDs.removeAll()
             return .idle
         }
 
+        // Presence is judged for everything due now or within the window, so
+        // holds are recorded for both (an item about to come due while the user
+        // is away is held like any other).
+        let window = store.settings.coalescingWindow
+        let candidates = store.dueItems(within: window)
         let sample = idle.sample()
         var deferring = Set<Priority>()
         var uncounting = Set<Priority>()
-        for priority in Set(due.map(\.priority)) {
+        for priority in Set(candidates.map(\.priority)) {
             switch policy.treatment(for: priority, sample: sample) {
             case .deliver: break
             case .deliverUncounted: uncounting.insert(priority)
@@ -138,7 +141,14 @@ public final class NudgeEngine {
             }
         }
 
-        let stillHeld = Set(due.filter { deferring.contains($0.priority) }.map(\.id))
+        // The window only applies when something due now will really be
+        // delivered. If everything due now is held, nothing is pulled in early.
+        let delivering = dueNow.contains { !deferring.contains($0.priority) }
+        let lookahead = delivering ? window : 0
+        let due = delivering ? candidates : dueNow
+        let dueIDs = Set(due.map(\.id))
+
+        let stillHeld = Set(candidates.filter { deferring.contains($0.priority) }.map(\.id))
         // Held earlier, due now, and no longer held: forgiven. Ids whose item was
         // answered, finished or dropped meanwhile aren't due, so they fall away
         // here and can never forgive a later nudge.
@@ -146,7 +156,7 @@ public final class NudgeEngine {
 
         let nudges = store.processDueNudges(
             NudgeContext(
-                deferring: deferring, uncounting: uncounting, forgiving: forgiving, lookahead: window))
+                deferring: deferring, uncounting: uncounting, forgiving: forgiving, lookahead: lookahead))
         heldIDs = stillHeld
         return NudgeRun(
             nudges: nudges,

@@ -559,4 +559,96 @@ final class FakeIdleSource: IdleSource {
         #expect(run.held == [a.id, b.id])
         #expect(store.item(id: b.id)?.lastNudgedAt == nil, "untouched")
     }
+
+    // MARK: - The window never starts a pass by itself
+
+    @Test func aRunNineSecondsBeforeAnItemIsDueDeliversNothing() throws {
+        let (store, engine) = try make()
+        let item = try #require(store.add(title: "a", priority: .alert))  // due at +1800
+        current = Self.start.addingTimeInterval(1800 - 9)
+        setIdle(0)
+
+        #expect(engine.run() == .idle, "9 s early is inside the window, but nothing is due")
+        #expect(store.item(id: item.id)?.lastNudgedAt == nil, "untouched")
+        #expect(engine.nextWake() == .at(Self.start.addingTimeInterval(1800)))
+
+        advance(seconds: 9)
+        #expect(engine.run().nudges.map(\.itemID) == [item.id], "and it nudges on time")
+    }
+
+    @Test func aHeartbeatBetweenNudgesNeverPullsAnUrgentInEarly() throws {
+        // The checkpoint 2 log: Urgent nudges 11 s apart with a 20 s interval.
+        let (store, engine) = try make()
+        store.settings = NudgeSettings(urgentInterval: 20)
+        _ = try #require(store.add(title: "u", priority: .urgent))
+        advance(seconds: 20)
+        setIdle(0)
+        #expect(engine.run().nudges.count == 1)
+        let first = current
+
+        for offset in [3.0, 11, 12, 19] {  // a re-arm or heartbeat run at each of these
+            current = first.addingTimeInterval(offset)
+            #expect(engine.run() == .idle, "\(offset) s after a nudge, nothing is due")
+        }
+        current = first.addingTimeInterval(20)
+        #expect(engine.run().nudges.count == 1, "the next nudge is a full interval after the last")
+    }
+
+    @Test func anItemDueNowAndAnotherDueFiveSecondsLaterShareOnePassAndOneSound() throws {
+        let (store, engine) = try make()
+        let a = try #require(store.add(title: "a", priority: .alert))
+        advance(seconds: 5)
+        let b = try #require(store.add(title: "b", priority: .urgent))
+        current = Self.start.addingTimeInterval(1800)  // a is due now, b in 5 s
+        setIdle(0)
+
+        let run = engine.run()
+        #expect(Set(run.nudges.map(\.itemID)) == [a.id, b.id])
+        #expect(run.plan.sound == .urgent, "one sound, the loudest")
+        advance(seconds: 5)
+        #expect(engine.run() == .idle, "b's own time passes without a second pass")
+    }
+
+    @Test func ifTheOnlyItemDueNowIsHeldALaterItemIsNotPulledInEarly() throws {
+        let (store, engine) = try make()
+        let a = try #require(store.add(title: "a", priority: .alert))
+        advance(seconds: 5)
+        let b = try #require(store.add(title: "b", priority: .alert))
+        current = Self.start.addingTimeInterval(1800)  // a due now, b in 5 s
+        setIdle(0, locked: true)
+
+        let run = engine.run()
+        #expect(run.nudges.isEmpty)
+        #expect(run.plan == .nothing)
+        #expect(store.item(id: a.id)?.lastNudgedAt == nil)
+        #expect(store.item(id: b.id)?.lastNudgedAt == nil, "not pulled in early")
+        #expect(run.held.contains(a.id), "the hold is still recorded")
+
+        // Coming back before b is due: a is delivered, and now b may share the pass.
+        setIdle(0)
+        let back = engine.run()
+        #expect(Set(back.nudges.map(\.itemID)) == [a.id, b.id])
+        #expect(back.nudges.allSatisfy { $0.uncounted }, "forgiven, as for any held item")
+    }
+
+    @Test func theWindowFollowsWhetherTheItemDueNowIsDeliveredNotHeld() throws {
+        let (store, engine) = try make()
+        let a = try #require(store.add(title: "a", priority: .alert))
+        advance(seconds: 5)
+        let u = try #require(store.add(title: "u", priority: .urgent))
+        current = Self.start.addingTimeInterval(1800)
+        setIdle(10 * 60, locked: false)  // 5 to 30 min idle: delivered, uncounted
+        let run = engine.run()
+        #expect(Set(run.nudges.map(\.itemID)) == [a.id, u.id], "delivered bands still coalesce")
+
+        // And the held band, idle over 30 minutes.
+        let (store2, engine2) = try make()
+        _ = try #require(store2.add(title: "a", priority: .alert))
+        advance(seconds: 5)
+        let u2 = try #require(store2.add(title: "u", priority: .urgent))
+        current = Self.start.addingTimeInterval(1800)
+        setIdle(31 * 60)
+        #expect(engine2.run().nudges.isEmpty)
+        #expect(store2.item(id: u2.id)?.lastNudgedAt == nil)
+    }
 }

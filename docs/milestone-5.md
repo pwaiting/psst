@@ -1,38 +1,76 @@
 # Milestone 5: priority tiers live
 
-Status: **plan approved. Steps 0 to 9 are done in code, one or more commits
-each; 211 PsstCore tests passing. Hand-test checkpoint 1 passed. Checkpoint 2
-(step 9's panel UI plus the checkpoint 1 fixes) is waiting for the user to run
-it. Steps 10, 12 and 13 come after their report.** Nothing is pushed.
+Status: **plan approved. Steps 0 to 9 and 9b are done in code, one or more
+commits each; 252 PsstCore tests passing. Hand-test checkpoints 1 and 2 passed.
+Checkpoint 3 (step 9b) is waiting for the user to run it. Steps 10, 12 and 13
+come after their report.** Nothing is pushed.
 
 ## Resume here
 
-**Next = the user runs hand-test checkpoint 2. Do not start step 10
-(notifications) until they report back, and do not claim the step 9 UI works
-until they confirm.** State at this note:
+**Next = the user runs hand-test checkpoint 3 (step 9b). Do not start step 10
+(notifications) until they report back, and do not claim the 9b UI works until
+they confirm.** State at this note:
 
-- Done and committed: steps 0 to 7 (PsstCore), step 8 (app layer: idle source,
-  coordinator, sound, `alert` log, panel `nudge`, DEBUG timing override), the
-  checkpoint 1 fixes (shared presence bands, 10 s coalescing window, visible
-  slide-in, late-tolerance override; see "third revision") and step 9 (Got it,
-  Snooze… menu and picker, Urgent without dismiss, flash, pulse, promoted label;
-  see "Step 9 as built"). `git log` shows them.
-- 211 PsstCore tests, all passing. The app builds.
+- Done and committed: steps 0 to 7 (PsstCore), step 8 (app layer), the
+  checkpoint 1 fixes, step 9 (panel UI) and step 9b (after checkpoint 2: the
+  coalescing bug fix, the pulsing border, the snoozed list; see "Step 9b as
+  built"). `git log` shows them.
+- Checkpoint 2 passed (all 13 tests). Its log showed the coalescing bug, and the
+  user chose the pulsing border over the 4 s flash and asked for the snoozed list
+  (an item had been snoozed 6 days out by accident).
+- 252 PsstCore tests, all passing. The app builds.
 - Debug override (DEBUG builds, read at launch; see `CLAUDE.md`, "Build and
   test"): `PsstDebugAlertInterval`, `PsstDebugUrgentInterval`,
   `PsstDebugPresentThreshold`, `PsstDebugAwayThreshold`,
-  `PsstDebugLateTolerance`. The old per-tier idle keys are gone. The plan's
-  values: 60, 20, 20, 90, 10 seconds.
-- Unconfirmed until checkpoint 2: the slide-in is visibly a slide; the "Pick a
-  time…" popover takes mouse clicks on the non-activating panel; the flash and
-  pulse look right. An already-visible panel only fronts and flashes (no
-  motion), by decision pending the user's view.
-- After checkpoint 2: step 10 `NotificationService` and its bell-menu line, step
+  `PsstDebugLateTolerance`. The plan's values: 60, 20, 20, 90, 10 seconds.
+- Unconfirmed until checkpoint 3: how the pulse looks (ordinary versus
+  escalated, and with Reduce Motion); the snoozed list's layout and that its
+  buttons and the picker take mouse clicks on the non-activating panel.
+- After checkpoint 3: step 10 `NotificationService` and its bell-menu line, step
   12 `LaunchAtLogin` and `lifecycle` logging, step 13 docs (README lines, final
   CLAUDE.md pass, checklist run).
 - Rules that still apply: no synthetic input (including AppleScript and System
   Events), no item text in logs, never take keyboard focus from a nudge, don't
   push, small focused commits, tests passing at each.
+
+### Step 9b as built (after hand-test checkpoint 2)
+
+Three commits, in this order.
+
+1. **Coalescing bug (`NudgeEngine.run`).** The 10 s window used to apply on every
+   run, so a heartbeat or re-arm run with nothing due pulled an item in up to 10 s
+   early (Urgent nudges 11 s apart in the log with the 20 s debug interval). Now a
+   run does nothing unless an item is due now, and the window only applies when an
+   item due now will be delivered (not held). Otherwise the pass uses lookahead 0.
+   Holds are still recorded for everything due now or within the window, as before.
+   With the shipped policy (Alert and Urgent share one presence treatment) a held
+   priority is deferred anyway, so the "will be delivered" clause is defence in
+   depth: mutating it alone isn't caught by a test, mutating the "due now" guard is.
+2. **Unanswered nudge = pulsing border (replaces the 4 s flash).**
+   `NudgeCues.pulse` is `none`, `waitingPulse` or `escalatedPulse`, derived from the
+   item, settings and `now` (a snooze that hasn't ended never pulses). The card and
+   its "Up next" row draw only that: a slow pulse in the priority's colour while a
+   nudge is unanswered (it stops on Got it, Done, Snooze or a priority change, and
+   the next nudge brings it back); an escalated Urgent gets a faster, thicker, red
+   pulse. Reduce Motion gives a steady border (escalated: thick and red).
+   `NudgeHighlights` is gone; `PanelController.nudge(nudged:)` only logs the count.
+   `DeliveryPlan.highlight` still exists in PsstCore (tested) but nothing draws it.
+3. **Snoozed list.** The "N snoozed" line is a disclosure, collapsed by default (it
+   collapses again when the list empties). Expanded, each snoozed item shows its
+   priority colour, title and wake time in words ("Today 8:33 PM", "Tomorrow 8:00
+   AM", "Sat, Nov 28, 10:28 PM"), soonest first, with **Wake now**, **Done** (the
+   usual 10 s Undo bar) and **Snooze…** (the same menu and picker as the cards,
+   replacing the time). `ItemStore.wakeNow(_:)` sets `snoozedUntil` to now and
+   saves through the normal atomic path; the item is then due, so the next engine
+   run nudges it once (the coordinator re-arms on the save, so within about a
+   second). It does nothing for an item that isn't snoozed. `SnoozedList` (pure)
+   picks and orders the items and words the times. The "Pick a time…" popover now
+   shows the chosen date and time in words beside the Snooze button. Undo after
+   Done from the list brings the item back active, not snoozed (a Done clears the
+   snooze, as it always did).
+
+The old "flash" wording elsewhere in this file (the delivery plan's `highlight`,
+the app-layer notes, the checklist's flash) is superseded by the pulse.
 
 ### Step 9 as built
 
@@ -41,7 +79,7 @@ until they confirm.** State at this note:
   Alert and Urgent. The panel only draws what it says.
 - `PanelView`: Alert card Done, Got it, Snooze…; Urgent card Done and Snooze…
   only. Smaller Alert/Urgent rows have a "…" menu (Got it for Alert, Snooze…).
-  Snooze… is a menu of the four fixed times plus "Pick a time…"; none is
+  Snooze… is a menu of three or four fixed times (see `SnoozeChoices`) plus "Pick a time…"; none is
   preselected. The time is worked out when the user chooses, not when the menu
   was drawn. "Pick a time…" is a popover with a graphical date and time picker
   (mouse only, so Psst never takes the keyboard) and a Snooze button disabled
@@ -722,7 +760,10 @@ Each step builds, passes tests and is its own commit. Nothing is pushed.
    panel `nudge(...)`, the debug override. **Hand-test checkpoint 1** (timing,
    sleep and wake, relaunch, presence).
 9. Panel UI: Got it, Snooze… menu, picker, Urgent without dismiss, pulse,
-   promotion label. **Hand-test checkpoint 2.**
+   promotion label. **Hand-test checkpoint 2** (passed).
+9b. After checkpoint 2: the coalescing fix, the pulsing border for an unanswered
+    nudge (replaces the flash), the snoozed list with Wake now, and the picker's
+    spelled-out time. **Hand-test checkpoint 3.**
 10. `NotificationService` and its bell-menu line.
 11. (Dropped: Focus can't be read. Only the README line remains, in step 13.)
 12. `LaunchAtLogin`, the bell-menu toggle and `lifecycle` logging.
@@ -755,9 +796,13 @@ threshold 20 s, away threshold 90 s and late tolerance 10 s (commands in
    the next repeat). A promoted Alert goes loud 3 repeats after promotion
    (300 s).
 5. **Snooze… is always a choice.** Both cards show Snooze… which opens a menu
-   with the five options and nothing pre-selected. Pick 15 minutes: the item
-   hides ("1 snoozed"), then nudges when the time arrives, then repeats from
-   there. A time in the past in "Pick a time…" can't be confirmed.
+   of three or four times and "Pick a time…", with nothing pre-selected. "This
+   evening" is left out when it is less than 30 minutes away or already past
+   (so from about 17:30 on there are three times: 15 minutes, 1 hour, tomorrow
+   morning; in the small hours "Tomorrow morning" reads "This morning"). Pick 15
+   minutes: the item hides ("1 snoozed"), then nudges when the time arrives,
+   then repeats from there. A time in the past in "Pick a time…" can't be
+   confirmed, and the popover spells out the chosen date and time.
 6. **Snooze resets escalation.** Snooze an escalated Urgent: when it returns it
    is standard volume, not loud. A promoted Alert is still Urgent after a snooze.
 7. **Done and Undo.** Done on a nudged item stops its nudges; Undo within 10 s

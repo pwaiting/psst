@@ -65,8 +65,25 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
   and counts as nothing. Presence, the same for Alert and Urgent: idle up to 5 min is
   delivered and counted; 5 to 30 min is delivered with sound but uncounted;
   locked or idle over 30 min is held and delivered once on return. Items due
-  within 10 s of each other share one pass and one sound (loudest wins). Focus can't be read without an entitlement a
-  free build can't have, so Alerts ignore Focus.
+  within 10 s of each other share one pass and one sound (loudest wins), but
+  the window only applies when an item due now will be delivered: a run with
+  nothing due never pulls anything in early. Focus can't be read without an
+  entitlement a free build can't have, so Alerts ignore Focus.
+- **Unanswered nudge = pulsing border** (approved after checkpoint 2; replaces
+  the 4 s flash). While a nudge is unanswered (`showsAwaitingMark`), the card
+  and its "Up next" row show a slow pulsing border in the priority's colour. It
+  stops on Got it, Done, Snooze or a priority change; the next nudge brings it
+  back. An escalated Urgent pulses faster, thicker and red. Reduce Motion gives
+  a steady border (escalated: thick and red). The rule is `NudgeCues.pulse`
+  (none / waitingPulse / escalatedPulse); the view only draws it.
+- **Snoozed list.** The "N snoozed" line is a disclosure, collapsed by default.
+  Expanded it lists each snoozed item (soonest first) with its priority colour,
+  title and wake time in words ("Today 8:33 PM", "Tomorrow 8:00 AM", "Sat, Nov
+  28, 10:28 PM"), and per row: **Wake now** (`ItemStore.wakeNow`: ends the
+  snooze now, exactly like it ending; the item nudges on the next engine run;
+  no-op if not snoozed), **Done** (normal 10 s Undo bar) and **Snooze…** (same
+  menu and picker as the cards, replacing the time). The "Pick a time…" popover
+  spells out the chosen date and time beside the Snooze button.
 - **Morning carryover.** Keep (re-offered each morning), Drop, Later (= snooze
   to a chosen time).
 - **Undo.** A 10-second Undo bar after Done.
@@ -102,10 +119,14 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
                                  held items and forgives them on return
   NudgeDelivery.swift            Pure DeliveryPlan: one sound per pass, show
                                  panel, highlight, notification drafts
-  NudgeCues.swift                Pure per-item card rules: waiting mark, pulse,
-                                 promoted label, offers Got it (Alert only) / Snooze
+  NudgeCues.swift                Pure per-item card rules: waiting mark, `pulse`
+                                 (none / waitingPulse / escalatedPulse), promoted
+                                 label, offers Got it (Alert only) / Snooze
   SnoozeChoices.swift            Pure Snooze menu times (15 min, 1 hr, evening
                                  18:00, morning 08:00), DST-safe
+  SnoozedList.swift              Pure snoozed list: which items, soonest first,
+                                 and wake times in words (Today / Tomorrow /
+                                 "Sat, Nov 28, 10:28 PM"); also the picker's text
   LoginItemPolicy.swift          Pure launch-at-login rules and status mapping
   InlineEditPolicy.swift         Pure rules for inline editing (caret, clicks,
                                  where a gesture began, focus restore)
@@ -141,7 +162,6 @@ Psst/
   Alerts/NudgeCoordinator.swift  Wall-clock timer armed from engine.nextWake(),
                                  60 s heartbeat, wake/unlock/clock/zone/day
                                  triggers; runs the engine, carries out the plan
-  Alerts/NudgeHighlights.swift   Items that just nudged (4 s flash); @Observable
   Alerts/NudgeSound.swift        System sounds per SoundCue (Glass, Funk, Sosumi x2)
   Alerts/DebugTimingOverride.swift  NudgeTimings: shipped values, or the DEBUG-only
                                  defaults override (see Build and test)
@@ -254,7 +274,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (211 at the time of writing):
+Run the model tests (252 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -295,16 +315,18 @@ in `docs/milestone-4.md` (do not claim it works until they confirm). Nothing is
 pushed.
 
 **Milestone 5 is in progress.** The plan is `docs/milestone-5.md` (approved;
-read its "Resume here" note first). Steps 0 to 9 are done in code: the spike,
-all of the pure PsstCore logic (211 tests passing), the app layer that runs it
-(step 8) and the panel UI (step 9: Got it, Snooze… menu and "Pick a time…"
-picker, Urgent without dismiss, flash and pulse, promoted label, "waiting" mark).
-Hand-test checkpoint 1 passed (the user ran it). After it: Alert and Urgent now
-share the presence bands, items due within 10 s share one pass and one sound,
-the slide-in was made visible, and the debug override scales the late tolerance.
-**Hand-test checkpoint 2 is pending** (the user runs it; do not claim the UI
-works). Next after their report: step 10 (notifications), step 12 (launch at
-login), step 13 (docs).
+read its "Resume here" note first). Steps 0 to 9 and 9b are done in code: the
+spike, all of the pure PsstCore logic (252 tests passing), the app layer that
+runs it (step 8) and the panel UI (step 9: Got it, Snooze… menu and "Pick a
+time…" picker, Urgent without dismiss, promoted label, "waiting" mark).
+Hand-test checkpoints 1 and 2 passed. Step 9b, after checkpoint 2: the
+coalescing window no longer pulls items in early on a run with nothing due; an
+unanswered nudge now shows a pulsing border (the 4 s flash and
+`NudgeHighlights` are gone); the "N snoozed" line is a disclosure listing the
+snoozed items with Wake now, Done and Snooze…; the picker spells out the chosen
+time. **Hand-test checkpoint 3 is pending** (the user runs it; do not claim the
+9b UI works). Next after their report: step 10 (notifications), step 12 (launch
+at login), step 13 (docs).
 
 Known minor issues:
 
@@ -327,9 +349,9 @@ Known minor issues:
    `docs/milestone-4.md`.
 5. Priority tiers live: notifications, sounds, repeats, escalation, Urgent
    Done/Snooze flow, presence rule, launch at login. In progress: steps 0 to 9
-   done (PsstCore, 211 tests; nudging and the panel UI); checkpoint 1 passed,
-   awaiting hand-test checkpoint 2, then steps 10, 12 and 13. Plan and
-   checklist: `docs/milestone-5.md`.
+   and 9b done (PsstCore, 252 tests; nudging, pulse and the panel UI, snoozed
+   list); checkpoints 1 and 2 passed, awaiting hand-test checkpoint 3, then
+   steps 10, 12 and 13. Plan and checklist: `docs/milestone-5.md`.
 6. Morning carryover UI.
 7. Settings: alert intervals, sounds, hotkey.
 

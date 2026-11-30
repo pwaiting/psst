@@ -63,11 +63,25 @@ public enum SnoozeChoices {
         return options
     }
 
-    /// Whether a time chosen with "Pick a time…" can be used. The store enforces
-    /// the same rule (`SnoozeError.timeNotInFuture`); the picker uses this to
-    /// disable its button.
-    public static func isValidPickedTime(_ time: Date, now: Date) -> Bool {
-        time > now
+    /// Where "Pick a time…" opens: the first whole minute at least an hour away.
+    public static func pickerStart(now: Date) -> Date {
+        let anHourOn = now.addingTimeInterval(60 * 60).timeIntervalSinceReferenceDate
+        return Date(timeIntervalSinceReferenceDate: (anHourOn / 60).rounded(.up) * 60)
+    }
+
+    /// The snooze time for a "Pick a time…" selection. The picker and its text
+    /// show whole minutes, so seconds the user can't see are dropped. The text,
+    /// the button and the stored time must all use this one value.
+    public static func pickedTime(_ selection: Date) -> Date {
+        let seconds = selection.timeIntervalSinceReferenceDate
+        return Date(timeIntervalSinceReferenceDate: (seconds / 60).rounded(.down) * 60)
+    }
+
+    /// Whether a "Pick a time…" selection can be used: the time that would be
+    /// stored is in the future. The store enforces the same rule
+    /// (`SnoozeError.timeNotInFuture`); the picker uses this to disable its button.
+    public static func isValidPickedTime(_ selection: Date, now: Date) -> Bool {
+        pickedTime(selection) > now
     }
 
     private static func time(hour: Int, on day: Date, calendar: Calendar) -> Date? {

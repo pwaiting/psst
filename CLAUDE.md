@@ -83,7 +83,9 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
   snooze now, exactly like it ending; the item nudges on the next engine run;
   no-op if not snoozed), **Done** (normal 10 s Undo bar) and **Snooze…** (same
   menu and picker as the cards, replacing the time). The "Pick a time…" popover
-  spells out the chosen date and time beside the Snooze button.
+  spells out the chosen date and time beside the Snooze button. What it shows is
+  what is stored: `SnoozeChoices.pickedTime` (whole minute). The picker has no
+  `in:` range on purpose: a moving "now" limit changed the selection by itself.
 - **Morning carryover.** Keep (re-offered each morning), Drop, Later (= snooze
   to a chosen time).
 - **Undo.** A 10-second Undo bar after Done.
@@ -274,7 +276,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (252 at the time of writing):
+Run the model tests (255 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -316,7 +318,7 @@ pushed.
 
 **Milestone 5 is in progress.** The plan is `docs/milestone-5.md` (approved;
 read its "Resume here" note first). Steps 0 to 9 and 9b are done in code: the
-spike, all of the pure PsstCore logic (252 tests passing), the app layer that
+spike, all of the pure PsstCore logic (255 tests passing), the app layer that
 runs it (step 8) and the panel UI (step 9: Got it, Snooze… menu and "Pick a
 time…" picker, Urgent without dismiss, promoted label, "waiting" mark).
 Hand-test checkpoints 1 and 2 passed. Step 9b, after checkpoint 2: the
@@ -349,7 +351,7 @@ Known minor issues:
    `docs/milestone-4.md`.
 5. Priority tiers live: notifications, sounds, repeats, escalation, Urgent
    Done/Snooze flow, presence rule, launch at login. In progress: steps 0 to 9
-   and 9b done (PsstCore, 252 tests; nudging, pulse and the panel UI, snoozed
+   and 9b done (PsstCore, 255 tests; nudging, pulse and the panel UI, snoozed
    list); checkpoints 1 and 2 passed, awaiting hand-test checkpoint 3, then
    steps 10, 12 and 13. Plan and checklist: `docs/milestone-5.md`.
 6. Morning carryover UI.

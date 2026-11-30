@@ -1,7 +1,7 @@
 # Milestone 5: priority tiers live
 
 Status: **plan approved. Steps 0 to 9 and 9b are done in code, one or more
-commits each; 252 PsstCore tests passing. Hand-test checkpoints 1 and 2 passed.
+commits each; 255 PsstCore tests passing. Hand-test checkpoints 1 and 2 passed.
 Checkpoint 3 (step 9b) is waiting for the user to run it. Steps 10, 12 and 13
 come after their report.** Nothing is pushed.
 
@@ -18,7 +18,13 @@ they confirm.** State at this note:
 - Checkpoint 2 passed (all 13 tests). Its log showed the coalescing bug, and the
   user chose the pulsing border over the 4 s flash and asked for the snoozed list
   (an item had been snoozed 6 days out by accident).
-- 252 PsstCore tests, all passing. The app builds.
+- 255 PsstCore tests, all passing. The app builds.
+- Fixed during checkpoint 3: "Pick a time…" could store a different time from
+  the one chosen. The picker's `in: earliest...` limit moved each time SwiftUI
+  rebuilt the popover, and the picker then changed its own value (to that
+  instant, or on screen only). The limit is gone; past times only disable Snooze.
+  The text, button and stored time use `SnoozeChoices.pickedTime`. The exact
+  clicks that triggered it in the hand-test are not known. To hand-check.
 - Debug override (DEBUG builds, read at launch; see `CLAUDE.md`, "Build and
   test"): `PsstDebugAlertInterval`, `PsstDebugUrgentInterval`,
   `PsstDebugPresentThreshold`, `PsstDebugAwayThreshold`,

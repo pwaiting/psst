@@ -154,8 +154,47 @@ import Testing
 
     @Test func aPickedTimeMustBeStrictlyInTheFuture() {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
-        #expect(SnoozeChoices.isValidPickedTime(now.addingTimeInterval(1), now: now))
+        #expect(SnoozeChoices.isValidPickedTime(now.addingTimeInterval(60), now: now))
         #expect(!SnoozeChoices.isValidPickedTime(now, now: now))
         #expect(!SnoozeChoices.isValidPickedTime(now.addingTimeInterval(-60), now: now))
+    }
+
+    // MARK: - Pick a time
+
+    @Test func pickerOpensOnTheFirstWholeMinuteAtLeastAnHourAway() {
+        let c = calendar("America/New_York")
+        let now = date(2026, 11, 29, 18, 13, 37, in: c).addingTimeInterval(0.383)
+        #expect(SnoozeChoices.pickerStart(now: now) == date(2026, 11, 29, 19, 14, in: c))
+        let onTheMinute = date(2026, 11, 29, 18, 13, in: c)
+        #expect(SnoozeChoices.pickerStart(now: onTheMinute) == date(2026, 11, 29, 19, 13, in: c))
+    }
+
+    @Test @MainActor func pickedTimeIsStoredExactlyAsDisplayed() throws {
+        let c = calendar("America/New_York")
+        let now = date(2026, 11, 29, 18, 13, 37, in: c)
+        let storage = InMemoryItemStorage()
+        let store = try ItemStore(storage: storage, calendar: c, now: { now })
+        let id = try #require(store.add(title: "example", priority: .alert)).id
+        // A selection carrying seconds the picker never shows.
+        let selection = date(2026, 11, 29, 19, 14, 39, in: c).addingTimeInterval(0.383)
+        let chosen = SnoozeChoices.pickedTime(selection)
+        try store.snooze(id, until: chosen)
+
+        let stored = try #require(store.item(id: id)?.snoozedUntil)
+        #expect(stored == date(2026, 11, 29, 19, 14, in: c))
+        let us = Locale(identifier: "en_US")
+        #expect(SnoozedList.fullText(stored, now: now, calendar: c, locale: us)
+            == SnoozedList.fullText(selection, now: now, calendar: c, locale: us))
+        #expect(stored.timeIntervalSince(now) == 60 * 60 + 23, "about an hour, not days")
+        let reloaded = try ItemStore(storage: storage, calendar: c, now: { now })
+        #expect(reloaded.item(id: id)?.snoozedUntil == stored)
+    }
+
+    @Test func aSelectionWhoseShownMinuteHasStartedIsNotValid() {
+        let c = calendar("UTC")
+        let now = date(2026, 5, 10, 10, 20, 10, in: c)
+        // Later than now, but it would be stored (and shown) as 10:20.
+        #expect(!SnoozeChoices.isValidPickedTime(date(2026, 5, 10, 10, 20, 50, in: c), now: now))
+        #expect(SnoozeChoices.isValidPickedTime(date(2026, 5, 10, 10, 21, in: c), now: now))
     }
 }

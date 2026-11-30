@@ -378,28 +378,28 @@ private struct SnoozePickerPopover: View {
     let close: () -> Void
 
     @State private var picked: Date
-    private let earliest: Date
 
     init(actions: ItemActions, close: @escaping () -> Void) {
         self.actions = actions
         self.close = close
-        let now = Date()
-        earliest = now
         // A starting point for the controls, not a choice: nothing happens
         // until the user presses Snooze.
-        let start = now.addingTimeInterval(60 * 60)
-        _picked = State(initialValue: Calendar.current.date(
-            bySetting: .second, value: 0, of: start) ?? start)
+        _picked = State(initialValue: SnoozeChoices.pickerStart(now: Date()))
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        // What is shown beside the button and what is stored: one value.
+        let chosen = SnoozeChoices.pickedTime(picked)
+        return VStack(alignment: .leading, spacing: 12) {
             Text("Snooze until")
                 .font(.headline)
+            // No `in:` range on purpose. A lower limit of "now" moved each time
+            // the view was rebuilt, and the picker then changed its own value:
+            // to that instant, or on screen only. Past times are refused by
+            // disabling Snooze instead.
             DatePicker(
                 "Snooze until",
                 selection: $picked,
-                in: earliest...,
                 displayedComponents: [.date, .hourAndMinute]
             )
             .datePickerStyle(.graphical)
@@ -409,13 +409,13 @@ private struct SnoozePickerPopover: View {
                 Spacer(minLength: 0)
                 // The chosen moment in words, so a stray click on the calendar
                 // shows before it is confirmed.
-                Text(SnoozedList.fullText(picked, now: Date()))
+                Text(SnoozedList.fullText(chosen, now: Date()))
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    .accessibilityLabel("Snooze until \(SnoozedList.fullText(picked, now: Date()))")
+                    .accessibilityLabel("Snooze until \(SnoozedList.fullText(chosen, now: Date()))")
                 Button("Snooze") {
-                    if actions.snoozeAt(picked) { close() }
+                    if actions.snoozeAt(chosen) { close() }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!SnoozeChoices.isValidPickedTime(picked, now: Date()))

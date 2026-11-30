@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         EditFocus.startTracking()
+        FloatingPanel.startTrackingKeyTriggers()
         let controller = PanelController(store: store)
         panelController = controller
         captureController = CaptureController(capture: quickCapture, store: store) { [weak controller] priority in

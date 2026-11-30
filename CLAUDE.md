@@ -121,6 +121,7 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
                                  held items and forgives them on return
   NudgeDelivery.swift            Pure DeliveryPlan: one sound per pass, show
                                  panel, highlight, notification drafts
+  PanelKeyAttribution.swift      Pure: why the panel's key status changed (log)
   NudgeCues.swift                Pure per-item card rules: waiting mark, `pulse`
                                  (none / waitingPulse / escalatedPulse), promoted
                                  label, offers Got it (Alert only) / Snooze
@@ -223,8 +224,14 @@ Notes on quick capture (milestone 4):
 
 Notes on the panel:
 
-- The panel is `.nonactivatingPanel` so clicking it doesn't steal focus from
-  the user's app. Typing needs a key window, so an inline edit activates Psst
+- The panel is `.nonactivatingPanel` with `becomesKeyOnlyIfNeeded`, so clicking
+  its buttons or blank space shouldn't make it key (**awaiting hand-test**;
+  before this, logs showed a click made it key and Psst active). The notes below
+  about click redelivery were observed before this change. The date picker
+  popover asks for key itself (`KeyboardClaim` in `PanelView`). Every panel key
+  change is logged in the `panel` category as `panel key gained/lost:
+  trigger=click|Esc|nudge|other` (`PanelKeyAttribution`, a timing-based guess for
+  the log only). Typing needs a key window, so an inline edit activates Psst
   (`EditFocus.begin`) and remembers the previous app.
 - `FirstMouseHostingView` accepts the first click even when Psst is inactive.
 - The edit field is an `NSTextView` (TextKit 1) wrapped in `InlineTextEditor`,
@@ -276,7 +283,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (255 at the time of writing):
+Run the model tests (260 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -318,7 +325,7 @@ pushed.
 
 **Milestone 5 is in progress.** The plan is `docs/milestone-5.md` (approved;
 read its "Resume here" note first). Steps 0 to 9 and 9b are done in code: the
-spike, all of the pure PsstCore logic (255 tests passing), the app layer that
+spike, all of the pure PsstCore logic (260 tests passing), the app layer that
 runs it (step 8) and the panel UI (step 9: Got it, Snooze… menu and "Pick a
 time…" picker, Urgent without dismiss, promoted label, "waiting" mark).
 Hand-test checkpoints 1 and 2 passed. Step 9b, after checkpoint 2: the
@@ -351,7 +358,7 @@ Known minor issues:
    `docs/milestone-4.md`.
 5. Priority tiers live: notifications, sounds, repeats, escalation, Urgent
    Done/Snooze flow, presence rule, launch at login. In progress: steps 0 to 9
-   and 9b done (PsstCore, 255 tests; nudging, pulse and the panel UI, snoozed
+   and 9b done (PsstCore, 260 tests; nudging, pulse and the panel UI, snoozed
    list); checkpoints 1 and 2 passed, awaiting hand-test checkpoint 3, then
    steps 10, 12 and 13. Plan and checklist: `docs/milestone-5.md`.
 6. Morning carryover UI.

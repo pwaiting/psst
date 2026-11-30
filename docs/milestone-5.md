@@ -1,7 +1,7 @@
 # Milestone 5: priority tiers live
 
 Status: **plan approved. Steps 0 to 9 and 9b are done in code, one or more
-commits each; 255 PsstCore tests passing. Hand-test checkpoints 1 and 2 passed.
+commits each; 260 PsstCore tests passing. Hand-test checkpoints 1 and 2 passed.
 Checkpoint 3 (step 9b) is waiting for the user to run it. Steps 10, 12 and 13
 come after their report.** Nothing is pushed.
 
@@ -18,7 +18,11 @@ they confirm.** State at this note:
 - Checkpoint 2 passed (all 13 tests). Its log showed the coalescing bug, and the
   user chose the pulsing border over the 4 s flash and asked for the snoozed list
   (an item had been snoozed 6 days out by accident).
-- 255 PsstCore tests, all passing. The app builds.
+- 260 PsstCore tests, all passing. The app builds.
+- Also during checkpoint 3: button and blank-area clicks made the panel key. Now
+  `becomesKeyOnlyIfNeeded`; the date picker popover asks for key itself; key
+  changes are logged (`panel` category). To hand-check, including that an inline
+  edit still starts when another app is in front.
 - Fixed during checkpoint 3: "Pick a time…" could store a different time from
   the one chosen. The picker's `in: earliest...` limit moved each time SwiftUI
   rebuilt the popover, and the picker then changed its own value (to that

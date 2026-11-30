@@ -1,11 +1,13 @@
 import AppKit
+import PsstCore
 
 /// The always-on-top Psst window.
 ///
 /// - Floats above other windows and follows the user across Spaces and over
 ///   full-screen apps.
-/// - Non-activating: clicking it doesn't pull focus out of whatever the user
-///   is working in.
+/// - Non-activating, and key only when needed: clicking a button or blank space
+///   doesn't take the keyboard from whatever the user is working in. Code that
+///   needs it asks for it (inline edit, the date picker, "Show Psst").
 /// - Closing it only hides it. The app keeps running.
 final class FloatingPanel: NSPanel {
     static let frameAutosaveName = "PsstPanel"
@@ -24,6 +26,9 @@ final class FloatingPanel: NSPanel {
         standardWindowButton(.zoomButton)?.isHidden = true
 
         isFloatingPanel = true
+        // A click makes the panel key only if the clicked view says it needs it.
+        // This does not affect explicit `makeKey()` calls.
+        becomesKeyOnlyIfNeeded = true
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hidesOnDeactivate = false
@@ -33,6 +38,52 @@ final class FloatingPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { true }
+
+    // MARK: - Key status log
+
+    private static var keyAttribution = PanelKeyAttribution()
+    private static var inputMonitor: Any?
+
+    /// Remembers clicks and Esc in any Psst window (the date picker's popover
+    /// and the capture box too), so a key change can be explained. It only
+    /// watches events on their way to Psst's own windows and passes each on
+    /// unchanged. Call once at launch.
+    static func startTrackingKeyTriggers() {
+        guard inputMonitor == nil else { return }
+        inputMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { event in
+            MainActor.assumeIsolated {
+                if event.type == .leftMouseDown {
+                    keyAttribution.note(.click, at: Date())
+                } else if event.keyCode == 53 {  // Esc
+                    keyAttribution.note(.escape, at: Date())
+                }
+            }
+            return event
+        }
+    }
+
+    /// Runs the work of showing the panel for a nudge, so a key change during
+    /// it is logged as the nudge's.
+    static func duringNudge(_ work: () -> Void) {
+        keyAttribution.nudgeBegan()
+        defer { keyAttribution.nudgeEnded() }
+        work()
+    }
+
+    override func becomeKey() {
+        super.becomeKey()
+        logKeyChange("gained")
+    }
+
+    override func resignKey() {
+        super.resignKey()
+        logKeyChange("lost")
+    }
+
+    private func logKeyChange(_ change: String) {
+        let trigger = Self.keyAttribution.trigger(at: Date()).rawValue
+        PsstLog.panel.notice("panel key \(change, privacy: .public): trigger=\(trigger, privacy: .public) appActive=\(NSApp.isActive, privacy: .public)")
+    }
 
     /// True only while the slide-in is running. A titled window is pulled back
     /// onto the screen whenever it is ordered front or resized, which would put

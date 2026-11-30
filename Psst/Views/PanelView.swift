@@ -370,9 +370,30 @@ private struct SnoozeRowMenu: View {
     }
 }
 
+/// Gives the window it is in the keyboard as soon as it appears. For the date
+/// picker's popover: clicking "Snooze…" no longer makes the panel key, so the
+/// picker has to ask for focus itself.
+private struct KeyboardClaim: NSViewRepresentable {
+    func makeNSView(context: Context) -> ClaimingView { ClaimingView() }
+    func updateNSView(_ view: ClaimingView, context: Context) {}
+
+    final class ClaimingView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            // After the popover has finished coming on screen.
+            DispatchQueue.main.async { [weak self] in
+                guard let window = self?.window else { return }
+                NSApp.activate()
+                window.makeKey()
+                PsstLog.panel.notice("date picker asked for key: isKey=\(window.isKeyWindow, privacy: .public) appActive=\(NSApp.isActive, privacy: .public)")
+            }
+        }
+    }
+}
+
 /// "Pick a time…": a calendar and clock. Snooze stays disabled until the time is
-/// in the future. Mouse-driven on purpose, so it works without Psst taking the
-/// keyboard.
+/// in the future. Its popover takes the keyboard while open (`KeyboardClaim`).
 private struct SnoozePickerPopover: View {
     let actions: ItemActions
     let close: () -> Void
@@ -423,6 +444,7 @@ private struct SnoozePickerPopover: View {
         }
         .padding(16)
         .frame(width: 340)
+        .background(KeyboardClaim())
     }
 }
 

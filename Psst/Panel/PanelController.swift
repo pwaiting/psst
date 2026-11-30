@@ -133,7 +133,7 @@ final class PanelController {
     /// pulses until it is answered (`NudgeCues.pulse`), so nothing is flashed here.
     func nudge(nudged: [PsstItem.ID]) {
         PsstLog.alert.notice("panel nudge: visible=\(self.panel.isVisible, privacy: .public) key=\(self.panel.isKeyWindow, privacy: .public) items=\(nudged.count)")
-        slideIn()
+        FloatingPanel.duringNudge { slideIn() }
     }
 
     // MARK: - Positioning

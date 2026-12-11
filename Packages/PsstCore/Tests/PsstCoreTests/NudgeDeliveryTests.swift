@@ -55,7 +55,6 @@ import Testing
         let plan = NudgeDelivery.plan(for: burst)
         #expect(plan.sound == .urgent)
         #expect(plan.notifications == [.summary(count: 9)])
-        #expect(plan.highlight.count == 9, "every item is still highlighted in the panel")
     }
 
     @Test func threeNudgesGetThreeNotificationsAndFourGetASummary() {
@@ -76,10 +75,5 @@ import Testing
         let other = NudgeDelivery.plan(for: [nudge(.alert)]).notifications
         #expect(other.first?.identifier != first.first?.identifier)
         #expect(NotificationDraft.summary(count: 4).identifier == NotificationDraft.summary(count: 9).identifier)
-    }
-
-    @Test func highlightKeepsTheOrderOfTheNudges() {
-        let a = nudge(.urgent), b = nudge(.alert), c = nudge(.alert)
-        #expect(NudgeDelivery.plan(for: [a, b, c]).highlight == [a.itemID, b.itemID, c.itemID])
     }
 }

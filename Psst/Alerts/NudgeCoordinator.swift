@@ -25,6 +25,7 @@ final class NudgeCoordinator {
     private let store: ItemStore
     private let engine: NudgeEngine
     private let panel: PanelController
+    private let notifications: NotificationService
     private let sound = NudgeSound()
 
     private var timer: DispatchSourceTimer?
@@ -36,10 +37,11 @@ final class NudgeCoordinator {
     /// The held set last logged, so the 10-second presence poll doesn't repeat itself.
     private var loggedHeld: Set<PsstItem.ID> = []
 
-    init(store: ItemStore, engine: NudgeEngine, panel: PanelController) {
+    init(store: ItemStore, engine: NudgeEngine, panel: PanelController, notifications: NotificationService) {
         self.store = store
         self.engine = engine
         self.panel = panel
+        self.notifications = notifications
     }
 
     func start() {
@@ -58,7 +60,10 @@ final class NudgeCoordinator {
         // Re-arm (never process) after every successful save: a capture, Done,
         // snooze or priority change moves the next due time.
         store.observeSaves { [weak self] _ in
-            guard let self, !self.isRunning else { return }
+            guard let self else { return }
+            // Done, Snooze, Got it or a priority change takes that banner down.
+            self.notifications.removeAnswered(items: self.store.items, now: self.store.currentDate())
+            guard !self.isRunning else { return }
             self.rearm()
         }
 
@@ -85,9 +90,12 @@ final class NudgeCoordinator {
             let plan = result.plan
             PsstLog.alert.notice("plan (\(trigger.rawValue, privacy: .public)): sound=\(String(describing: plan.sound), privacy: .public) showPanel=\(plan.showPanel, privacy: .public) notifications=\(plan.notifications.count) held=\(result.held.count)")
             // Saved first (inside the engine), delivered after.
-            if plan.showPanel { panel.nudge(nudged: plan.highlight) }
+            if plan.showPanel { panel.nudge(nudged: result.nudges.map(\.itemID)) }
             if let cue = plan.sound { sound.play(cue) }
-            // Notifications are milestone 5 step 10.
+            // The secondary channel. Covers items that reached Psst without a
+            // capture (and so without the permission prompt) too.
+            if let first = result.nudges.first { notifications.askPermissionIfNeeded(for: first.priority) }
+            notifications.post(plan.notifications, items: store.items)
         } else if trigger != .heartbeat && trigger != .timer {
             PsstLog.alert.notice("run (\(trigger.rawValue, privacy: .public)): nothing to deliver, held=\(result.held.count)")
         }

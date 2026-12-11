@@ -16,4 +16,8 @@ enum PsstLog {
     /// Nudges: timer, triggers, presence holds, delivery. Item ids and
     /// priorities only, never item text.
     static let alert = Logger(subsystem: "com.pwaiting.Psst", category: "alert")
+
+    /// Launch at login: the policy decision, the status, and every register or
+    /// unregister result or error.
+    static let lifecycle = Logger(subsystem: "com.pwaiting.Psst", category: "lifecycle")
 }

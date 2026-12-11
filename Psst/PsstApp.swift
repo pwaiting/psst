@@ -8,7 +8,13 @@ struct PsstApp: App {
 
     var body: some Scene {
         MenuBarExtra("Psst", systemImage: "bell") {
-            MenuContent(delegate: delegate, capture: delegate.quickCapture, hotkey: delegate.captureHotkey)
+            MenuContent(
+                delegate: delegate,
+                capture: delegate.quickCapture,
+                hotkey: delegate.captureHotkey,
+                notifications: delegate.notifications,
+                launchAtLogin: delegate.launchAtLogin
+            )
         }
     }
 }
@@ -18,6 +24,8 @@ private struct MenuContent: View {
     let delegate: AppDelegate
     let capture: QuickCapture
     let hotkey: CaptureHotkey
+    let notifications: NotificationService
+    let launchAtLogin: LaunchAtLogin
 
     var body: some View {
         Button("Show Psst") {
@@ -31,6 +39,26 @@ private struct MenuContent: View {
 
         if let problem = hotkey.problemMessage {
             Text(problem)
+        }
+
+        if let problem = notifications.problemMessage {
+            Divider()
+            Text(problem)
+            Button("Open Notification Settings…") {
+                notifications.openSystemSettings()
+            }
+        }
+
+        Divider()
+        Toggle("Launch at Login", isOn: Binding(
+            get: { launchAtLogin.status.isOn },
+            set: { _ in launchAtLogin.toggle() }
+        ))
+        if let problem = launchAtLogin.problemMessage {
+            Text(problem)
+            Button("Open Login Items Settings…") {
+                launchAtLogin.openSystemSettings()
+            }
         }
 
         Divider()

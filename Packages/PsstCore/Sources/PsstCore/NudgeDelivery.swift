@@ -40,14 +40,10 @@ public struct DeliveryPlan: Equatable, Sendable {
     public var sound: SoundCue?
     /// Slide the panel in (or bring it forward) without taking focus.
     public var showPanel: Bool
-    /// Items to flash briefly so the user can see which one nudged, in the order
-    /// the nudges came (most urgent first). The lasting pulse of an escalated
-    /// Urgent is derived from the item, not from this.
-    public var highlight: [PsstItem.ID]
     /// Notifications to post, if the user allowed them.
     public var notifications: [NotificationDraft]
 
-    public static let nothing = DeliveryPlan(sound: nil, showPanel: false, highlight: [], notifications: [])
+    public static let nothing = DeliveryPlan(sound: nil, showPanel: false, notifications: [])
 }
 
 public enum NudgeDelivery {
@@ -66,7 +62,6 @@ public enum NudgeDelivery {
         return DeliveryPlan(
             sound: sound,
             showPanel: true,
-            highlight: nudges.map(\.itemID),
             notifications: notifications
         )
     }

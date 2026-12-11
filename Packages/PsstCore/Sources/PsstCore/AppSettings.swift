@@ -57,6 +57,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var upNextLimit: Int
     /// A small sound and animation on Done. No points, no streaks.
     public var celebration: Bool
+    /// Length of a Start block (M10).
+    public var focusMinutes: Int
+
+    public static let focusMinutesRange = 5...120
 
     public static let alertIntervalRange = 1...240
     public static let urgentIntervalRange = 1...120
@@ -77,7 +81,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         hideNotificationText: Bool = false,
         countdownStyle: CountdownStyle = .off,
         upNextLimit: Int = 3,
-        celebration: Bool = true
+        celebration: Bool = true,
+        focusMinutes: Int = 25
     ) {
         self.alertIntervalMinutes = alertIntervalMinutes
         self.urgentIntervalMinutes = urgentIntervalMinutes
@@ -89,6 +94,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.countdownStyle = countdownStyle
         self.upNextLimit = upNextLimit
         self.celebration = celebration
+        self.focusMinutes = focusMinutes
     }
 
     public init(from decoder: Decoder) throws {
@@ -107,6 +113,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         countdownStyle = value(.countdownStyle, d.countdownStyle)
         upNextLimit = value(.upNextLimit, d.upNextLimit)
         celebration = value(.celebration, d.celebration)
+        focusMinutes = value(.focusMinutes, d.focusMinutes)
         self = normalized()
     }
 
@@ -116,6 +123,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         s.alertIntervalMinutes = min(max(s.alertIntervalMinutes, Self.alertIntervalRange.lowerBound), Self.alertIntervalRange.upperBound)
         s.urgentIntervalMinutes = min(max(s.urgentIntervalMinutes, Self.urgentIntervalRange.lowerBound), Self.urgentIntervalRange.upperBound)
         s.upNextLimit = max(s.upNextLimit, 0)
+        s.focusMinutes = min(max(s.focusMinutes, Self.focusMinutesRange.lowerBound), Self.focusMinutesRange.upperBound)
         s.quietHours.startMinute = min(max(s.quietHours.startMinute, 0), 24 * 60 - 1)
         s.quietHours.endMinute = min(max(s.quietHours.endMinute, 0), 24 * 60 - 1)
         let fallback = AppSettings()

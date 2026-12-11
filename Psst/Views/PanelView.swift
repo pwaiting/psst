@@ -108,7 +108,8 @@ private struct PanelContent: View {
                                 item: focus,
                                 marks: marks(for: focus),
                                 actions: actions(for: focus, from: "focus card"),
-                                setRepeat: { setRepeat(focus, to: $0) }
+                                setRepeat: { setRepeat(focus, to: $0) },
+                                start: startActions(for: focus)
                             )
                             // A new focus item must not inherit the old one's edit state.
                             .id(focus.id)
@@ -118,7 +119,8 @@ private struct PanelContent: View {
                                     item: focus,
                                     commit: { commit(focus, until: $0) },
                                     drop: { dropFromRethink(focus) },
-                                    keepGoing: { keepGoing(focus) }
+                                    keepGoing: { keepGoing(focus) },
+                                    setFirstStep: { setFirstStep(focus, to: $0) }
                                 )
                             }
                         }
@@ -353,6 +355,35 @@ private struct PanelContent: View {
         store.setRepeat(item.id, to: rule)
     }
 
+    private func startActions(for item: PsstItem) -> StartActions {
+        let minutes = settings.settings.focusMinutes
+        return StartActions(
+            minutes: minutes,
+            start: {
+                log.notice("start item=\(item.id.uuidString, privacy: .public) minutes=\(minutes)")
+                store.start(item.id, minutes: minutes)
+            },
+            moreTime: { extra in
+                log.notice("more time item=\(item.id.uuidString, privacy: .public) minutes=\(extra)")
+                store.moreTime(item.id, minutes: extra)
+            },
+            stuck: {
+                log.notice("stuck item=\(item.id.uuidString, privacy: .public)")
+                store.stuck(item.id)
+            },
+            stop: {
+                log.notice("start stopped item=\(item.id.uuidString, privacy: .public)")
+                store.stopFocus(item.id)
+            },
+            setFirstStep: { setFirstStep(item, to: $0) }
+        )
+    }
+
+    private func setFirstStep(_ item: PsstItem, to text: String?) {
+        log.notice("first step set item=\(item.id.uuidString, privacy: .public) chars=\(text?.count ?? 0)")
+        store.setFirstStep(item.id, to: text)
+    }
+
     private func keepGoing(_ item: PsstItem) {
         log.notice("rethink: keep going item=\(item.id.uuidString, privacy: .public)")
         store.keepGoing(item.id)
@@ -416,6 +447,7 @@ private struct FocusCard: View {
     let marks: ItemMarks
     let actions: ItemActions
     let setRepeat: (RepeatRule?) -> Void
+    let start: StartActions
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -437,19 +469,38 @@ private struct FocusCard: View {
                     }
                 }
             }
-            EditableTitle(title: item.title, style: .focus, lineLimit: nil, onCommit: actions.rename)
-            if item.dueAt != nil || item.repeatRule != nil {
-                HStack(spacing: 10) {
-                    if let due = item.dueAt {
-                        Label("Due \(SnoozedList.wakeText(due, now: Date()))", systemImage: "calendar")
-                    }
-                    if let rule = item.repeatRule {
-                        Label(rule.text, systemImage: "arrow.triangle.2.circlepath")
-                    }
+            // With a first step, the step is what to do next, so it is the
+            // big line and the item's text is the smaller one.
+            if let step = item.firstStep {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("First step")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(step)
+                        .font(.title2.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                EditableTitle(title: item.title, style: .row, lineLimit: nil, onCommit: actions.rename)
+            } else {
+                EditableTitle(title: item.title, style: .focus, lineLimit: nil, onCommit: actions.rename)
             }
+            HStack(spacing: 10) {
+                if let due = item.dueAt {
+                    Label("Due \(SnoozedList.wakeText(due, now: Date()))", systemImage: "calendar")
+                }
+                if let rule = item.repeatRule {
+                    Label(rule.text, systemImage: "arrow.triangle.2.circlepath")
+                }
+                Spacer(minLength: 0)
+                FirstStepButton(current: item.firstStep, title: item.title, save: start.setFirstStep)
+                RepeatMenu(item: item, setRepeat: setRepeat)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            if marks.cues.checkIn {
+                CheckInRow(item: item, done: actions.done, start: start)
+            } else {
             HStack(spacing: 10) {
                 Button("Done", action: actions.done)
                     .controlSize(.large)
@@ -462,10 +513,18 @@ private struct FocusCard: View {
                         .controlSize(.large)
                         .help("Quiet this nudge. It will nudge again at the next repeat.")
                 }
+                if marks.cues.offersStart {
+                    Button("Start", action: start.start)
+                        .controlSize(.large)
+                        .help("Work on it now. Nudges for it pause for \(start.minutes) minutes, then Psst checks in.")
+                }
+                if marks.cues.focusing, let until = item.focusUntil {
+                    FocusTimeLeft(until: until, stop: start.stop)
+                }
                 if marks.cues.offersSnooze {
                     SnoozeButton(actions: actions, title: item.title)
                 }
-                RepeatMenu(item: item, setRepeat: setRepeat)
+            }
             }
         }
         .padding(16)

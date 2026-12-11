@@ -79,6 +79,9 @@ struct SettingsView: View {
                     }
                 }
                 Toggle("Small celebration on Done (sound and check mark)", isOn: binding(\.celebration))
+                Stepper(value: binding(\.focusMinutes), in: AppSettings.focusMinutesRange, step: 5) {
+                    Text("Start blocks last \(settings.settings.focusMinutes) min")
+                }
             }
 
             Section("Notifications") {

@@ -137,6 +137,11 @@ public enum NudgeScheduler {
         if let snoozedUntil = item.snoozedUntil {
             return snoozedUntil
         }
+        // A Start block pauses the item's nudges until it ends; the end is the
+        // check-in nudge.
+        if let focusUntil = item.focusUntil, (item.lastNudgedAt ?? .distantPast) < focusUntil {
+            return focusUntil
+        }
         // A due time not yet nudged comes first: the item waits silently until
         // then (even past its usual first interval), then nudges and repeats.
         if let dueAt = item.dueAt, (item.lastNudgedAt ?? .distantPast) < dueAt {

@@ -83,6 +83,14 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
     /// created it. Lets Undo take the new copy back.
     public var spawnedFrom: UUID?
 
+    /// An optional small first step, typed by the user (M10): "open the tax
+    /// folder". Shown bigger than the title, because it is what to do next.
+    public var firstStep: String?
+
+    /// While a Start block runs (M10): when it ends. The item's nudges pause
+    /// until then; at the end Psst asks Done, More time or Stuck.
+    public var focusUntil: Date?
+
     /// Pushed back this many times, the card asks if something else would help.
     public static let rethinkThreshold = 3
 
@@ -108,6 +116,8 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         self.dueAt = nil
         self.repeatRule = nil
         self.spawnedFrom = nil
+        self.firstStep = nil
+        self.focusUntil = nil
     }
 
     // Decoding is written out so that every field added after the first
@@ -116,7 +126,7 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, title, priority, status, createdAt, resolvedAt, snoozedUntil
         case lastNudgedAt, awaitingAcknowledgement, ignoredNudges, escalatedAt, gotItAt
-        case deferrals, dueAt, repeatRule, spawnedFrom
+        case deferrals, dueAt, repeatRule, spawnedFrom, firstStep, focusUntil
     }
 
     public init(from decoder: Decoder) throws {
@@ -138,6 +148,8 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         // A rule this version doesn't understand is dropped, never the item.
         repeatRule = (try? c.decodeIfPresent(RepeatRule.self, forKey: .repeatRule)) ?? nil
         spawnedFrom = (try? c.decodeIfPresent(UUID.self, forKey: .spawnedFrom)) ?? nil
+        firstStep = try c.decodeIfPresent(String.self, forKey: .firstStep)
+        focusUntil = try c.decodeIfPresent(Date.self, forKey: .focusUntil)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -158,6 +170,8 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         try c.encodeIfPresent(dueAt, forKey: .dueAt)
         try c.encodeIfPresent(repeatRule, forKey: .repeatRule)
         try c.encodeIfPresent(spawnedFrom, forKey: .spawnedFrom)
+        try c.encodeIfPresent(firstStep, forKey: .firstStep)
+        try c.encodeIfPresent(focusUntil, forKey: .focusUntil)
     }
 
     /// True once the user has pushed this item back often enough that the card
@@ -174,6 +188,18 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         guard awaitingAcknowledgement else { return false }
         if let gotItAt, let lastNudgedAt, gotItAt >= lastNudgedAt { return false }
         return true
+    }
+
+    /// A Start block is running.
+    public func isFocusing(at now: Date) -> Bool {
+        guard isActive, let focusUntil else { return false }
+        return focusUntil > now
+    }
+
+    /// A Start block has ended and is waiting for Done, More time or Stuck.
+    public func isCheckInDue(at now: Date) -> Bool {
+        guard isActive, let focusUntil else { return false }
+        return focusUntil <= now
     }
 
     /// Waiting for a due time that hasn't come yet (and hasn't been nudged).

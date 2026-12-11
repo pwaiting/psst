@@ -145,6 +145,68 @@ public final class ItemStore {
         }
     }
 
+    // MARK: - Start (M10)
+
+    /// Start: a work block of `minutes`. The item's nudges pause until it ends,
+    /// then Psst asks Done, More time or Stuck. Starting answers the current
+    /// nudge. One item at a time: any other running block ends (without a
+    /// check-in).
+    public func start(_ id: PsstItem.ID, minutes: Int) {
+        let time = now()
+        guard let target = item(id: id), target.isActive else { return }
+        for index in items.indices where items[index].id != id && items[index].focusUntil != nil {
+            items[index].focusUntil = nil
+        }
+        mutate(id) { item in
+            item.focusUntil = time.addingTimeInterval(TimeInterval(max(minutes, 1) * 60))
+            NudgeScheduler.answer(&item)
+        }
+    }
+
+    /// "More time": the block goes on for `minutes` more from now.
+    public func moreTime(_ id: PsstItem.ID, minutes: Int) {
+        let time = now()
+        mutate(id) { item in
+            guard item.focusUntil != nil else { return }
+            item.focusUntil = time.addingTimeInterval(TimeInterval(max(minutes, 1) * 60))
+            NudgeScheduler.answer(&item)
+        }
+    }
+
+    /// "Stuck": the block ends and the card offers other ways forward (make it
+    /// smaller, pick a real time, drop it, keep going). The repeat clock
+    /// restarts, so it doesn't nudge straight away.
+    public func stuck(_ id: PsstItem.ID) {
+        let time = now()
+        mutate(id) { item in
+            item.focusUntil = nil
+            item.deferrals = max(item.deferrals, PsstItem.rethinkThreshold)
+            NudgeScheduler.answer(&item)
+            NudgeScheduler.startClock(&item, at: time)
+        }
+    }
+
+    /// Ends a block without an answer (the user changed their mind). The repeat
+    /// clock restarts.
+    public func stopFocus(_ id: PsstItem.ID) {
+        let time = now()
+        mutate(id) { item in
+            guard item.focusUntil != nil else { return }
+            item.focusUntil = nil
+            NudgeScheduler.startClock(&item, at: time)
+        }
+    }
+
+    /// Sets the optional first step. Blank clears it. Saying what the first step
+    /// is counts as dealing with being stuck, so the rethink prompt goes.
+    public func setFirstStep(_ id: PsstItem.ID, to text: String?) {
+        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        mutate(id) { item in
+            item.firstStep = trimmed.isEmpty ? nil : trimmed
+            if !trimmed.isEmpty { item.deferrals = 0 }
+        }
+    }
+
     /// Undo after Done (or Drop): puts the item back exactly as it was just
     /// before, from the copy the caller kept. A snoozed item comes back snoozed
     /// with its original wake time, an escalated one stays escalated, and the
@@ -194,6 +256,7 @@ public final class ItemStore {
             guard item.priority != priority else { return }
             item.priority = priority
             item.escalatedAt = nil
+            item.focusUntil = nil
             NudgeScheduler.answer(&item)
             if priority != .normal { NudgeScheduler.startClock(&item, at: time) }
         }
@@ -217,6 +280,7 @@ public final class ItemStore {
         mutate(id) { item in
             item.snoozedUntil = time
             item.deferrals += 1
+            item.focusUntil = nil
             NudgeScheduler.answer(&item)
         }
     }
@@ -478,6 +542,7 @@ public final class ItemStore {
         next.dueAt = due
         next.repeatRule = rule
         next.spawnedFrom = finished.id
+        next.firstStep = finished.firstStep
         items.append(next)
         persist()
         return next
@@ -499,6 +564,7 @@ public final class ItemStore {
             item.status = status
             item.resolvedAt = time
             item.snoozedUntil = nil
+            item.focusUntil = nil
             NudgeScheduler.answer(&item)
         }
     }

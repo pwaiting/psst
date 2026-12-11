@@ -86,6 +86,10 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
 - **Repeats** (M9, `docs/milestone-9.md`): Done keeps the occurrence and adds
   the next as a new item; Drop skips once; only one open occurrence ever; Undo
   drops (never deletes) the spawned copy.
+- **Start** (M10, `docs/milestone-10.md`): Alert/Urgent only; pauses that
+  item's nudges for the block (default 25 min), then a check-in nudge: Done /
+  More time / Stuck. Stuck = rethink card with Make it smaller (first step).
+  One block at a time. First step shows bigger than the title.
 - **Data file.** Stays version 1. Every `PsstItem` field added after the
   first release decodes with `decodeIfPresent`, so any older file opens.
 - **Unanswered nudge = pulsing border** (approved after checkpoint 2; replaces
@@ -207,7 +211,8 @@ Psst/
   Capture/CaptureHotkey.swift    KeyboardShortcuts name (default Ctrl-Option-
                                  Space), registration + conflict detection
   Views/PanelView.swift          SwiftUI panel, EditableTitle, PendingUndo
-  Views/MorningViews.swift       Morning review card, rethink card, Done today
+  Views/MorningViews.swift       Morning review card, rethink card, Done today,
+                                 repeat menu, Start/check-in/first-step views
   Views/CountdownIndicator.swift Bar / ring / dots / minutes countdown
   Settings/SettingsView.swift    Settings window (NSWindow + SwiftUI Form)
   Views/InlineTextEditor.swift   NSTextView-based multi-line editor (owns focus,
@@ -339,7 +344,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (352 at the time of writing):
+Run the model tests (362 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -381,10 +386,10 @@ hand-test (`docs/milestone-4.md`) is still owed.
 ran all 16 steps of `docs/milestone-5-handtest.md` (checkpoint 3 included) on
 2026-12-11: all passed, and the alert and lifecycle logs held no item text.
 
-**Milestones 6 to 9 are done in code** (`docs/milestone-6.md` to `-9.md`),
+**Milestones 6 to 10 are done in code** (`docs/milestone-6.md` to `-10.md`),
 awaiting hand-test. Tester build steps: `docs/release.md`.
 
-Next: milestones 10 to 12 in the agreed order (below), written in the cloud, one
+Next: milestones 11 and 12 in the agreed order (below), written in the cloud, one
 pull request each, each with its own hand-test checklist.
 
 Known minor issues:
@@ -421,6 +426,7 @@ Known minor issues:
    Done in code (352 tests); awaiting hand-test.
 10. Start button (25-minute block, then Done / More time / Stuck) and an
     optional typed "first step" line. No AI breakdown (parked by the user).
+    Done in code (362 tests); awaiting hand-test.
 11. Apple Reminders "Psst" list as an inbox (Siri capture) and Shortcuts / URL
     scheme.
 12. Desktop widget and calendar-aware hold.

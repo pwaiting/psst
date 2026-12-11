@@ -11,10 +11,14 @@ final class PanelController {
     private var appearanceObservation: NSKeyValueObservation?
     private static let edgeMargin: CGFloat = 20
 
-    init(store: ItemStore) {
+    init(store: ItemStore, settings: SettingsStore, sound: NudgeSound) {
         panel = FloatingPanel(contentSize: NSSize(width: 360, height: 440))
 
-        let hosting = FirstMouseHostingView(rootView: PanelView(store: store))
+        let hosting = FirstMouseHostingView(rootView: PanelView(
+            store: store,
+            settings: settings,
+            celebrate: { [weak sound] in sound?.celebrate() }
+        ))
         // The panel's size belongs to the user, not to SwiftUI's ideal size.
         hosting.sizingOptions = []
         panel.contentView = hosting

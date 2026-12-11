@@ -29,6 +29,18 @@ struct NudgeTimings {
     /// item clock runs this far from the real time, so the morning review can
     /// be hand-tested without waiting for tomorrow. Zero in release builds.
     var clockOffset: TimeInterval = 0
+    /// DEBUG overrides of the intervals, which win over Settings.
+    var debugAlertInterval: TimeInterval?
+    var debugUrgentInterval: TimeInterval?
+
+    /// The nudge settings to run with: Settings' intervals on top of these
+    /// timings, except where a DEBUG override is set.
+    func nudgeSettings(for app: AppSettings) -> NudgeSettings {
+        var result = app.nudgeSettings(base: settings)
+        if let debugAlertInterval { result.alertInterval = debugAlertInterval }
+        if let debugUrgentInterval { result.urgentInterval = debugUrgentInterval }
+        return result
+    }
     /// Human-readable list of what was overridden; empty when nothing was.
     var overrides: [String] = []
 
@@ -49,10 +61,12 @@ struct NudgeTimings {
 
         if let value = seconds("PsstDebugAlertInterval") {
             timings.settings.alertInterval = value
+            timings.debugAlertInterval = value
             timings.overrides.append("alertInterval=\(value)s")
         }
         if let value = seconds("PsstDebugUrgentInterval") {
             timings.settings.urgentInterval = value
+            timings.debugUrgentInterval = value
             timings.overrides.append("urgentInterval=\(value)s")
         }
         if let value = seconds("PsstDebugPresentThreshold") {

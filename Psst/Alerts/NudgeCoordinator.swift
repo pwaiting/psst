@@ -15,7 +15,7 @@ import PsstCore
 @MainActor
 final class NudgeCoordinator {
     enum Trigger: String {
-        case launch, timer, heartbeat, wake, screensWake, unlock, clockChange, timeZoneChange, dayChange
+        case launch, timer, heartbeat, wake, screensWake, unlock, clockChange, timeZoneChange, dayChange, settingsChange
     }
 
     static let heartbeatInterval: TimeInterval = 60
@@ -26,7 +26,7 @@ final class NudgeCoordinator {
     private let engine: NudgeEngine
     private let panel: PanelController
     private let notifications: NotificationService
-    private let sound = NudgeSound()
+    private let sound: NudgeSound
 
     private var timer: DispatchSourceTimer?
     private var timerDue: Date?
@@ -37,7 +37,8 @@ final class NudgeCoordinator {
     /// The held set last logged, so the 10-second presence poll doesn't repeat itself.
     private var loggedHeld: Set<PsstItem.ID> = []
 
-    init(store: ItemStore, engine: NudgeEngine, panel: PanelController, notifications: NotificationService) {
+    init(store: ItemStore, engine: NudgeEngine, panel: PanelController, notifications: NotificationService, sound: NudgeSound) {
+        self.sound = sound
         self.store = store
         self.engine = engine
         self.panel = panel
@@ -71,6 +72,12 @@ final class NudgeCoordinator {
         run(.launch)
     }
 
+    /// Settings changed (intervals, quiet hours): run once, which re-arms the
+    /// timer for the new times.
+    func settingsChanged() {
+        run(.settingsChange)
+    }
+
     // MARK: - Running
 
     private func run(_ trigger: Trigger) {
@@ -88,7 +95,7 @@ final class NudgeCoordinator {
                 PsstLog.alert.notice("nudge: item=\(nudge.itemID.uuidString, privacy: .public) priority=\(nudge.priority.rawValue, privacy: .public) intensity=\(String(describing: nudge.intensity), privacy: .public) promoted=\(nudge.promoted, privacy: .public) wasLate=\(nudge.wasLate, privacy: .public) uncounted=\(nudge.uncounted, privacy: .public)")
             }
             let plan = result.plan
-            PsstLog.alert.notice("plan (\(trigger.rawValue, privacy: .public)): sound=\(String(describing: plan.sound), privacy: .public) showPanel=\(plan.showPanel, privacy: .public) notifications=\(plan.notifications.count) held=\(result.held.count)")
+            PsstLog.alert.notice("plan (\(trigger.rawValue, privacy: .public)): sound=\(String(describing: plan.sound), privacy: .public) showPanel=\(plan.showPanel, privacy: .public) notifications=\(plan.notifications.count) held=\(result.held.count) quiet=\(result.quiet, privacy: .public)")
             // Saved first (inside the engine), delivered after.
             if plan.showPanel { panel.nudge(nudged: result.nudges.map(\.itemID)) }
             if let cue = plan.sound { sound.play(cue) }

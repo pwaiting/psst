@@ -9,12 +9,15 @@ private let editLog = PsstLog.edit
 /// The floating panel's content: one large focus item, the rest smaller below.
 struct PanelView: View {
     let store: ItemStore
+    let settings: SettingsStore
+    /// Plays the small completion sound.
+    let celebrate: @MainActor () -> Void
 
     var body: some View {
         // Re-evaluate periodically so snoozed items reappear when their time
         // comes, even if nothing else changed.
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
-            PanelContent(store: store, tick: timeline.date)
+            PanelContent(store: store, settings: settings, celebrate: celebrate, tick: timeline.date)
         }
         .frame(minWidth: 300, minHeight: 200)
         .background(Color(nsColor: .windowBackgroundColor))
@@ -46,8 +49,16 @@ enum PendingUndo: Equatable {
 
 private struct PanelContent: View {
     let store: ItemStore
+    let settings: SettingsStore
+    let celebrate: @MainActor () -> Void
     /// Only here so the view body re-runs on every timeline tick.
     let tick: Date
+
+    /// "N more" under Up next was clicked.
+    @State private var upNextExpanded = false
+    /// The brief check mark after Done (the celebration).
+    @State private var celebrating = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var pendingUndo: PendingUndo?
     /// The Done today list starts collapsed.
@@ -66,6 +77,12 @@ private struct PanelContent: View {
         VStack(spacing: 0) {
             if store.lastSaveError != nil {
                 SaveErrorBanner()
+            }
+
+            let style = settings.settings.countdownStyle
+            if style != .off,
+               let countdown = Countdown.next(items: items, settings: store.settings, now: store.currentDate()) {
+                CountdownIndicator(countdown: countdown, style: style)
             }
 
             if items.first != nil || review != nil {
@@ -101,18 +118,28 @@ private struct PanelContent: View {
                             }
                         }
 
-                        let rest = items.dropFirst()
+                        let rest = Array(items.dropFirst())
                         if !rest.isEmpty {
+                            let split = UpNext.split(rest, limit: settings.settings.upNextLimit, expanded: upNextExpanded)
                             Text("Up next")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .padding(.top, 4)
-                            ForEach(rest) { item in
+                            ForEach(split.shown) { item in
                                 ItemRow(
                                     item: item,
                                     marks: marks(for: item),
                                     actions: actions(for: item, from: "row")
                                 )
+                            }
+                            if split.hidden > 0 {
+                                Button("\(split.hidden) more") { upNextExpanded = true }
+                                    .buttonStyle(.link)
+                                    .font(.caption)
+                            } else if upNextExpanded, settings.settings.upNextLimit > 0, rest.count > settings.settings.upNextLimit {
+                                Button("Show fewer") { upNextExpanded = false }
+                                    .buttonStyle(.link)
+                                    .font(.caption)
                             }
                         }
                     }
@@ -154,6 +181,17 @@ private struct PanelContent: View {
         .onChange(of: snoozed.isEmpty) { _, isEmpty in
             if isEmpty { snoozedExpanded = false }
         }
+        .overlay {
+            if celebrating {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 56))
+                    .foregroundStyle(.green)
+                    .transition(.scale.combined(with: .opacity))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .animation(.spring(duration: 0.35), value: celebrating)
         // Clicking blank space ends any edit in progress (which saves it).
         // Titles and buttons handle their own clicks first.
         .contentShape(Rectangle())
@@ -324,6 +362,18 @@ private struct PanelContent: View {
             let before = store.item(id: item.id) ?? item
             store.complete(item.id)
             pendingUndo = .resolved(before: before, verb: "Done")
+        }
+        // The small celebration: a soft sound and a brief check mark. No
+        // points, no streaks. Off in Settings; Reduce Motion skips the motion.
+        if settings.settings.celebration {
+            celebrate()
+            if !reduceMotion {
+                celebrating = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(900))
+                    celebrating = false
+                }
+            }
         }
     }
 }

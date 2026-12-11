@@ -50,6 +50,10 @@ private struct MenuContent: View {
         }
 
         Divider()
+        Button("Settings…") {
+            delegate.showSettings()
+        }
+        .keyboardShortcut(",")
         Toggle("Launch at Login", isOn: Binding(
             get: { launchAtLogin.status.isOn },
             set: { _ in launchAtLogin.toggle() }

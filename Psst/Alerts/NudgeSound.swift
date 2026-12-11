@@ -15,19 +15,36 @@ final class NudgeSound {
         var plays: Int
     }
 
-    private static func recipe(for cue: SoundCue) -> Recipe {
+    /// The sound name for each cue, from Settings.
+    var soundName: @MainActor (SoundCue) -> String = { AppSettings().soundName(for: $0) }
+
+    private func recipe(for cue: SoundCue) -> Recipe {
+        let name = soundName(cue)
         switch cue {
-        case .alert: Recipe(name: "Glass", volume: 0.7, plays: 1)
-        case .urgent: Recipe(name: "Funk", volume: 0.9, plays: 1)
-        case .urgentEscalated: Recipe(name: "Sosumi", volume: 1.0, plays: 2)
+        case .alert: return Recipe(name: name, volume: 0.7, plays: 1)
+        case .urgent: return Recipe(name: name, volume: 0.9, plays: 1)
+        case .urgentEscalated: return Recipe(name: name, volume: 1.0, plays: 2)
         }
+    }
+
+    /// Settings' preview button: one play of a named sound.
+    func preview(_ name: String) {
+        play(Recipe(name: name, volume: 0.8, plays: 1))
+    }
+
+    /// The small completion sound on Done (if the celebration is on).
+    func celebrate() {
+        play(Recipe(name: "Pop", volume: 0.5, plays: 1))
     }
 
     /// Sounds that are playing; kept so they aren't released (and cut off) early.
     private var playing: [NSSound] = []
 
     func play(_ cue: SoundCue) {
-        let recipe = Self.recipe(for: cue)
+        play(recipe(for: cue))
+    }
+
+    private func play(_ recipe: Recipe) {
         guard let shared = NSSound(named: NSSound.Name(recipe.name)) else {
             PsstLog.alert.notice("sound \(recipe.name, privacy: .public) is missing; showing the nudge without it")
             return

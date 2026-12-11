@@ -328,11 +328,12 @@ public final class QuickCapture {
             store.rename(pending, to: text)
             store.setPriority(pending, to: priority)
             if existing.dueAt != dueAt { store.setDue(pending, to: dueAt) }
+            if existing.repeatRule != parse?.repeatRule { store.setRepeat(pending, to: parse?.repeatRule) }
             store.retrySave()
             item = store.item(id: pending) ?? existing
         } else {
             pendingItemID = nil
-            guard let added = store.add(title: text, priority: priority, dueAt: dueAt) else {
+            guard let added = store.add(title: text, priority: priority, dueAt: dueAt, repeatRule: parse?.repeatRule) else {
                 return .nothingToSave
             }
             item = added

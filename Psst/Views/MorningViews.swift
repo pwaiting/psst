@@ -208,3 +208,36 @@ struct DoneTodaySection: View {
         .padding(.bottom, 10)
     }
 }
+
+/// The focus card's repeat menu (M9). The weekday and day of the month come
+/// from the item's due time, or today.
+struct RepeatMenu: View {
+    let item: PsstItem
+    let setRepeat: (RepeatRule?) -> Void
+
+    private var anchor: Date { item.dueAt ?? Date() }
+    private var weekday: Int { Calendar.current.component(.weekday, from: anchor) }
+    private var dayOfMonth: Int { Calendar.current.component(.day, from: anchor) }
+
+    var body: some View {
+        Menu {
+            Button(RepeatRule.daily.text) { setRepeat(.daily) }
+            Button(RepeatRule.weekdaysOnly.text) { setRepeat(.weekdaysOnly) }
+            Button(RepeatRule.weekly(on: [weekday]).text) { setRepeat(.weekly(on: [weekday])) }
+            Button(RepeatRule.monthly(on: dayOfMonth).text) { setRepeat(.monthly(on: dayOfMonth)) }
+            Button(RepeatRule.every(2).text) { setRepeat(.every(2)) }
+            Button(RepeatRule.afterDone(7).text) { setRepeat(.afterDone(7)) }
+            if item.repeatRule != nil {
+                Divider()
+                Button("Stop repeating") { setRepeat(nil) }
+            }
+        } label: {
+            Image(systemName: "arrow.triangle.2.circlepath")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(item.repeatRule?.text ?? "Repeat")
+        .accessibilityLabel("Repeat: \(item.repeatRule?.text ?? "none")")
+    }
+}

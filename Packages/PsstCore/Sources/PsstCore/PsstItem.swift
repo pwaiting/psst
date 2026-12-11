@@ -76,6 +76,13 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
     /// priority and then repeats as usual.
     public var dueAt: Date?
 
+    /// How the item repeats (M9), or nil.
+    public var repeatRule: RepeatRule?
+
+    /// For a repeat's next occurrence: the occurrence whose Done (or Drop)
+    /// created it. Lets Undo take the new copy back.
+    public var spawnedFrom: UUID?
+
     /// Pushed back this many times, the card asks if something else would help.
     public static let rethinkThreshold = 3
 
@@ -99,6 +106,8 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         self.gotItAt = nil
         self.deferrals = 0
         self.dueAt = nil
+        self.repeatRule = nil
+        self.spawnedFrom = nil
     }
 
     // Decoding is written out so that every field added after the first
@@ -107,7 +116,7 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, title, priority, status, createdAt, resolvedAt, snoozedUntil
         case lastNudgedAt, awaitingAcknowledgement, ignoredNudges, escalatedAt, gotItAt
-        case deferrals, dueAt
+        case deferrals, dueAt, repeatRule, spawnedFrom
     }
 
     public init(from decoder: Decoder) throws {
@@ -126,6 +135,9 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         gotItAt = try c.decodeIfPresent(Date.self, forKey: .gotItAt)
         deferrals = try c.decodeIfPresent(Int.self, forKey: .deferrals) ?? 0
         dueAt = try c.decodeIfPresent(Date.self, forKey: .dueAt)
+        // A rule this version doesn't understand is dropped, never the item.
+        repeatRule = (try? c.decodeIfPresent(RepeatRule.self, forKey: .repeatRule)) ?? nil
+        spawnedFrom = (try? c.decodeIfPresent(UUID.self, forKey: .spawnedFrom)) ?? nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -144,6 +156,8 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         try c.encodeIfPresent(gotItAt, forKey: .gotItAt)
         try c.encode(deferrals, forKey: .deferrals)
         try c.encodeIfPresent(dueAt, forKey: .dueAt)
+        try c.encodeIfPresent(repeatRule, forKey: .repeatRule)
+        try c.encodeIfPresent(spawnedFrom, forKey: .spawnedFrom)
     }
 
     /// True once the user has pushed this item back often enough that the card

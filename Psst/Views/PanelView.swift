@@ -28,21 +28,25 @@ struct PanelView: View {
 /// undone. `before` is the item exactly as it was, so Undo restores it as it
 /// was (snoozed items stay snoozed with their wake time).
 enum PendingUndo: Equatable {
-    case resolved(before: PsstItem, verb: String)
+    /// `next` is a repeating item's next occurrence, if one was added.
+    case resolved(before: PsstItem, verb: String, next: Date? = nil)
     case freshStart(FreshStartUndo)
 
     /// Restarts the 10-second timer whenever a new action replaces the old one.
     var key: String {
         switch self {
-        case .resolved(let before, let verb): "\(verb)-\(before.id.uuidString)"
+        case .resolved(let before, let verb, _): "\(verb)-\(before.id.uuidString)"
         case .freshStart(let undo): "fresh-\(undo.until.timeIntervalSince1970)-\(undo.count)"
         }
     }
 
     var text: String {
         switch self {
-        case .resolved(let before, let verb): "\(verb): \(before.title)"
-        case .freshStart(let undo): undo.count == 1 ? "Moved 1 item to later" : "Moved \(undo.count) items to later"
+        case .resolved(let before, let verb, let next):
+            guard let next else { return "\(verb): \(before.title)" }
+            return "\(verb): \(before.title). Next: \(SnoozedList.wakeText(next, now: Date()))"
+        case .freshStart(let undo):
+            return undo.count == 1 ? "Moved 1 item to later" : "Moved \(undo.count) items to later"
         }
     }
 }
@@ -103,7 +107,8 @@ private struct PanelContent: View {
                             FocusCard(
                                 item: focus,
                                 marks: marks(for: focus),
-                                actions: actions(for: focus, from: "focus card")
+                                actions: actions(for: focus, from: "focus card"),
+                                setRepeat: { setRepeat(focus, to: $0) }
                             )
                             // A new focus item must not inherit the old one's edit state.
                             .id(focus.id)
@@ -266,7 +271,7 @@ private struct PanelContent: View {
 
     private func undo(_ action: PendingUndo) {
         switch action {
-        case .resolved(let before, let verb):
+        case .resolved(let before, let verb, _):
             log.notice("undo \(verb, privacy: .public) item=\(before.id.uuidString, privacy: .public)")
             store.undoResolve(restoring: before)
         case .freshStart(let undo):
@@ -338,9 +343,14 @@ private struct PanelContent: View {
         log.notice("rethink: drop item=\(item.id.uuidString, privacy: .public)")
         let before = store.item(id: item.id) ?? item
         withAnimation(.easeInOut(duration: 0.2)) {
-            store.drop(item.id)
-            pendingUndo = .resolved(before: before, verb: "Dropped")
+            let next = store.drop(item.id)
+            pendingUndo = .resolved(before: before, verb: "Dropped", next: next?.dueAt)
         }
+    }
+
+    private func setRepeat(_ item: PsstItem, to rule: RepeatRule?) {
+        log.notice("repeat set item=\(item.id.uuidString, privacy: .public) rule=\(rule?.kind.rawValue ?? "none", privacy: .public)")
+        store.setRepeat(item.id, to: rule)
     }
 
     private func keepGoing(_ item: PsstItem) {
@@ -360,8 +370,8 @@ private struct PanelContent: View {
             """)
         withAnimation(.easeInOut(duration: 0.2)) {
             let before = store.item(id: item.id) ?? item
-            store.complete(item.id)
-            pendingUndo = .resolved(before: before, verb: "Done")
+            let next = store.complete(item.id)
+            pendingUndo = .resolved(before: before, verb: "Done", next: next?.dueAt)
         }
         // The small celebration: a soft sound and a brief check mark. No
         // points, no streaks. Off in Settings; Reduce Motion skips the motion.
@@ -405,6 +415,7 @@ private struct FocusCard: View {
     let item: PsstItem
     let marks: ItemMarks
     let actions: ItemActions
+    let setRepeat: (RepeatRule?) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -427,10 +438,17 @@ private struct FocusCard: View {
                 }
             }
             EditableTitle(title: item.title, style: .focus, lineLimit: nil, onCommit: actions.rename)
-            if let due = item.dueAt {
-                Label("Due \(SnoozedList.wakeText(due, now: Date()))", systemImage: "calendar")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            if item.dueAt != nil || item.repeatRule != nil {
+                HStack(spacing: 10) {
+                    if let due = item.dueAt {
+                        Label("Due \(SnoozedList.wakeText(due, now: Date()))", systemImage: "calendar")
+                    }
+                    if let rule = item.repeatRule {
+                        Label(rule.text, systemImage: "arrow.triangle.2.circlepath")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
             HStack(spacing: 10) {
                 Button("Done", action: actions.done)
@@ -447,6 +465,7 @@ private struct FocusCard: View {
                 if marks.cues.offersSnooze {
                     SnoozeButton(actions: actions, title: item.title)
                 }
+                RepeatMenu(item: item, setRepeat: setRepeat)
             }
         }
         .padding(16)

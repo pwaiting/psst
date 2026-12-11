@@ -83,6 +83,9 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
   phrase; "Keep as typed" saves verbatim. A due item waits out of sight, nudges
   once at its time, then repeats. Normal + date = Alert. Shift-Return = save and
   add another.
+- **Repeats** (M9, `docs/milestone-9.md`): Done keeps the occurrence and adds
+  the next as a new item; Drop skips once; only one open occurrence ever; Undo
+  drops (never deletes) the spawned copy.
 - **Data file.** Stays version 1. Every `PsstItem` field added after the
   first release decodes with `decodeIfPresent`, so any older file opens.
 - **Unanswered nudge = pulsing border** (approved after checkpoint 2; replaces
@@ -163,6 +166,7 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
                                  settings.json storage, @Observable SettingsStore
   PanelRules.swift               Pure Countdown (next nudge) and UpNext (short
                                  list; a waiting item is never hidden)
+  RepeatRule.swift               Repeat rules and their next occurrence (pure)
   NaturalDate.swift              Pure date phrases in captured text
                                  ("tomorrow at 2pm"), cautious by design
   MorningReview.swift            Pure morning review: greeting, yesterday line,
@@ -335,7 +339,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (332 at the time of writing):
+Run the model tests (352 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -377,10 +381,10 @@ hand-test (`docs/milestone-4.md`) is still owed.
 ran all 16 steps of `docs/milestone-5-handtest.md` (checkpoint 3 included) on
 2026-12-11: all passed, and the alert and lifecycle logs held no item text.
 
-**Milestones 6, 7 and 8 are done in code** (`docs/milestone-6.md`, `-7.md`,
-`-8.md`), awaiting hand-test.
+**Milestones 6 to 9 are done in code** (`docs/milestone-6.md` to `-9.md`),
+awaiting hand-test. Tester build steps: `docs/release.md`.
 
-Next: milestones 9 to 12 in the agreed order (below), written in the cloud, one
+Next: milestones 10 to 12 in the agreed order (below), written in the cloud, one
 pull request each, each with its own hand-test checklist.
 
 Known minor issues:
@@ -414,6 +418,7 @@ Known minor issues:
    (Shift-Return). Done in code (332 tests); awaiting hand-test.
 9. Repeating items (daily, weekdays, weekly, monthly, every N days, N days
    after Done; at most one overdue copy). First tester release after this.
+   Done in code (352 tests); awaiting hand-test.
 10. Start button (25-minute block, then Done / More time / Stuck) and an
     optional typed "first step" line. No AI breakdown (parked by the user).
 11. Apple Reminders "Psst" list as an inbox (Siri capture) and Shortcuts / URL

@@ -137,6 +137,11 @@ public enum NudgeScheduler {
         if let snoozedUntil = item.snoozedUntil {
             return snoozedUntil
         }
+        // A due time not yet nudged comes first: the item waits silently until
+        // then (even past its usual first interval), then nudges and repeats.
+        if let dueAt = item.dueAt, (item.lastNudgedAt ?? .distantPast) < dueAt {
+            return dueAt
+        }
         if let last = item.lastNudgedAt {
             return last.addingTimeInterval(interval)
         }

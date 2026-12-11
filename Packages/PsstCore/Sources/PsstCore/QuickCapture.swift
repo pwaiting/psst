@@ -222,15 +222,24 @@ public final class QuickCapture {
     /// unreadable draft file.
     public let draftLoadOutcome: DraftLoadOutcome
 
+    /// Whether dates in the text are read ("tomorrow at 2pm"). The box's "Keep
+    /// as typed" turns it off for this capture; it is on again for the next.
+    public var readsDates = true
+    /// Items saved since the box was opened (Shift-Return keeps it open for the
+    /// next one), for the box's "Saved 3" line.
+    public private(set) var savedSinceOpen = 0
+
     @ObservationIgnored private let store: ItemStore
     @ObservationIgnored private let draftStorage: DraftStorage
+    @ObservationIgnored private let calendar: Calendar
     /// An item that was added from this draft but hadn't reached disk when its
     /// save was attempted. Kept in the draft file too.
     @ObservationIgnored private var pendingItemID: PsstItem.ID?
 
-    public init(store: ItemStore, draftStorage: DraftStorage) {
+    public init(store: ItemStore, draftStorage: DraftStorage, calendar: Calendar = .current) {
         self.store = store
         self.draftStorage = draftStorage
+        self.calendar = calendar
 
         let outcome = draftStorage.load()
         draftLoadOutcome = outcome
@@ -259,9 +268,27 @@ public final class QuickCapture {
     /// True while there is a kept, non-blank draft.
     public var hasDraft: Bool { draft.hasDraft }
 
+    /// The date read from the text, if any (and if reading dates is on).
+    public var parsed: ParsedCapture? {
+        guard readsDates else { return nil }
+        return NaturalDate.parse(draft.text, now: store.currentDate(), calendar: calendar)
+    }
+
+    /// The priority the item will get. A Normal item never nudges, so giving it
+    /// a due time makes it an Alert: otherwise the time would do nothing.
+    public var effectivePriority: Priority {
+        parsed != nil && draft.priority == .normal ? .alert : draft.priority
+    }
+
+    /// The title the item will get: the text without the date phrase.
+    public var effectiveTitle: String {
+        parsed?.title ?? draft.text
+    }
+
     /// The box is being shown. A kept draft comes back as it was, priority
     /// included. With no draft the priority starts at Normal.
     public func open() {
+        savedSinceOpen = 0
         if !draft.hasDraft { draft.priority = .normal }
     }
 
@@ -289,8 +316,10 @@ public final class QuickCapture {
     public func submit() -> CaptureOutcome {
         guard draft.isCapturable else { return .nothingToSave }
         // Read these first: a successful save below can clear the draft.
-        let text = draft.text
-        let priority = draft.priority
+        let parse = parsed
+        let text = parse?.title ?? draft.text
+        let priority = effectivePriority
+        let dueAt = parse?.dueAt
 
         let item: PsstItem
         if let pending = pendingItemID, let existing = store.item(id: pending), existing.isActive {
@@ -298,11 +327,12 @@ public final class QuickCapture {
             // item match what is in the box now, and write again.
             store.rename(pending, to: text)
             store.setPriority(pending, to: priority)
+            if existing.dueAt != dueAt { store.setDue(pending, to: dueAt) }
             store.retrySave()
             item = store.item(id: pending) ?? existing
         } else {
             pendingItemID = nil
-            guard let added = store.add(title: text, priority: priority) else {
+            guard let added = store.add(title: text, priority: priority, dueAt: dueAt) else {
                 return .nothingToSave
             }
             item = added
@@ -315,6 +345,7 @@ public final class QuickCapture {
             return .saveFailed
         }
         clearDraft()
+        savedSinceOpen += 1
         return .saved(item)
     }
 
@@ -327,7 +358,7 @@ public final class QuickCapture {
     private func reconcile(savedItems: [PsstItem]) {
         guard let pending = pendingItemID,
               let saved = savedItems.first(where: { $0.id == pending }) else { return }
-        if draft.text == saved.title {
+        if draft.text == saved.title || effectiveTitle == saved.title {
             clearDraft()
         } else {
             // Whatever the draft holds now (different text, or nothing at all),
@@ -340,6 +371,7 @@ public final class QuickCapture {
     }
 
     private func clearDraft() {
+        readsDates = true
         draft = CaptureDraft()
         pendingItemID = nil
         persistDraft()

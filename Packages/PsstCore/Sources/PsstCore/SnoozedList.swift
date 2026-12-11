@@ -10,10 +10,10 @@ public enum SnoozedList {
     /// on the panel, or about to nudge), so it is not listed.
     public static func items(from items: [PsstItem], now: Date) -> [PsstItem] {
         items
-            .filter { $0.isActive && $0.isSnoozed(at: now) }
+            .filter { $0.isActive && $0.isWaiting(at: now) }
             .sorted {
-                let a = $0.snoozedUntil ?? .distantFuture
-                let b = $1.snoozedUntil ?? .distantFuture
+                let a = $0.returnsAt(now: now) ?? .distantFuture
+                let b = $1.returnsAt(now: now) ?? .distantFuture
                 if a != b { return a < b }
                 return $0.createdAt < $1.createdAt
             }

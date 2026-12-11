@@ -9,6 +9,8 @@ struct CaptureView: View {
     let capture: QuickCapture
     let store: ItemStore
     let onSubmit: () -> Void
+    /// Shift-Return: save and keep the box open for another.
+    let onSubmitAndContinue: () -> Void
     let onEscape: () -> Void
     let onFocusLost: () -> Void
 
@@ -32,7 +34,8 @@ struct CaptureView: View {
                     font: .systemFont(ofSize: 17),
                     onReturn: onSubmit,
                     onEscape: onEscape,
-                    onFocusLost: onFocusLost
+                    onFocusLost: onFocusLost,
+                    onShiftReturn: onSubmitAndContinue
                 )
                 .padding(10)
                 .overlay(alignment: .topLeading) {
@@ -48,6 +51,36 @@ struct CaptureView: View {
             .frame(height: 100)
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
 
+            // What the text's date phrase will do, with a way out.
+            if let parsed = capture.parsed {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar")
+                    Text("Due \(SnoozedList.wakeText(parsed.dueAt, now: store.currentDate()))")
+                        .font(.callout.weight(.medium))
+                    if capture.draft.priority == .normal {
+                        Text("as Alert")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Button("Keep as typed") { capture.readsDates = false }
+                        .controlSize(.small)
+                        .help("Don't read \"\(parsed.phrase)\" as a date. The text is saved exactly as typed.")
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+                .accessibilityElement(children: .combine)
+            } else if !capture.readsDates {
+                HStack(spacing: 6) {
+                    Text("Dates in the text are ignored for this one.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("Read dates") { capture.readsDates = true }
+                        .controlSize(.small)
+                }
+            }
+
             HStack(spacing: 8) {
                 ForEach(Array(Priority.allCases.enumerated()), id: \.element) { index, priority in
                     PriorityChoice(
@@ -61,9 +94,17 @@ struct CaptureView: View {
                 Spacer()
             }
 
-            Text("Return saves  ·  Option-Return adds a line  ·  Esc keeps it as a draft")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            HStack {
+                Text("Return saves  ·  Shift-Return saves and adds another  ·  Esc keeps a draft")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if capture.savedSinceOpen > 0 {
+                    Spacer(minLength: 4)
+                    Label("Saved \(capture.savedSinceOpen)", systemImage: "checkmark")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
+            }
         }
         .padding(16)
         .frame(width: CapturePanel.size.width, height: CapturePanel.size.height, alignment: .topLeading)

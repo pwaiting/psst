@@ -49,7 +49,7 @@ public final class ItemStore {
     public func visibleItems() -> [PsstItem] {
         let current = now()
         return items
-            .filter { $0.isActive && !$0.isSnoozed(at: current) }
+            .filter { $0.isActive && !$0.isWaiting(at: current) }
             .sorted {
                 if $0.priority != $1.priority { return $0.priority > $1.priority }
                 return $0.createdAt < $1.createdAt
@@ -70,11 +70,12 @@ public final class ItemStore {
     /// Captures a thought. Returns nil only if the text is empty or whitespace.
     /// The text is otherwise stored exactly as typed.
     @discardableResult
-    public func add(title: String, priority: Priority = .normal) -> PsstItem? {
+    public func add(title: String, priority: Priority = .normal, dueAt: Date? = nil) -> PsstItem? {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return nil
         }
-        let item = PsstItem(title: title, priority: priority, createdAt: now())
+        var item = PsstItem(title: title, priority: priority, createdAt: now())
+        item.dueAt = dueAt
         items.append(item)
         persist()
         return item
@@ -213,8 +214,21 @@ public final class ItemStore {
     /// already woken, done or dropped).
     public func wakeNow(_ id: PsstItem.ID) {
         let time = now()
-        guard let item = item(id: id), item.isActive, item.isSnoozed(at: time) else { return }
-        mutate(id) { $0.snoozedUntil = time }
+        guard let item = item(id: id), item.isActive, item.isWaiting(at: time) else { return }
+        mutate(id) { item in
+            if item.isSnoozed(at: time) { item.snoozedUntil = time }
+            if item.isScheduled(at: time) { item.dueAt = time }
+        }
+    }
+
+    /// Sets or clears an item's due time. A future time hides it until then; a
+    /// due time already past (or nil) leaves it on the list. The pending nudge is
+    /// answered so the due time is a fresh start.
+    public func setDue(_ id: PsstItem.ID, to date: Date?) {
+        mutate(id) { item in
+            item.dueAt = date
+            NudgeScheduler.answer(&item)
+        }
     }
 
     // MARK: - Nudges
@@ -271,7 +285,7 @@ public final class ItemStore {
         let today = calendar.startOfDay(for: current)
         guard lastCarryoverDay != today else { return [] }
         return items
-            .filter { $0.isActive && $0.createdAt < today && !$0.isSnoozed(at: current) }
+            .filter { $0.isActive && $0.createdAt < today && !$0.isWaiting(at: current) }
             .sorted { $0.createdAt < $1.createdAt }
     }
 

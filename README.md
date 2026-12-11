@@ -26,6 +26,20 @@ An Alert you ignore three times is promoted to Urgent. Snoozing always means
 picking a time, never a single tap, so "later" has to be a decision rather
 than a reflex.
 
+How the repeats work:
+
+- **Capturing is silent.** The first nudge comes one interval after capture
+  (30 minutes for an Alert, 10 for an Urgent). A snooze nudges when it ends.
+- **Psst doesn't nag an empty chair.** If you've been idle for 5 to 30 minutes
+  a nudge still plays but doesn't count as ignored. If the screen is locked or
+  you've been away over 30 minutes, nudges wait and arrive once when you're
+  back. A Mac that slept gets one nudge on waking, not a burst.
+- **Focus modes.** macOS doesn't let a free, open-source app read whether a
+  Focus is on, so Alerts and Urgents nudge through Focus. The optional macOS
+  notification banners do follow your Focus settings.
+- **Launch at login** is on by default, once. Turn it off in the bell menu or
+  in System Settings and Psst leaves it off.
+
 ## Version 1 features
 
 - Floating panel: always on top, on every Space, draggable, remembers where

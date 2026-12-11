@@ -6,6 +6,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let store: ItemStore
     let quickCapture: QuickCapture
     let captureHotkey = CaptureHotkey()
+    let notifications = NotificationService()
+    let launchAtLogin = LaunchAtLogin()
     /// Created once launching has finished, not in `init`: a window created
     /// before the app is up can pick up the wrong (light) appearance.
     private(set) var panelController: PanelController?
@@ -54,7 +56,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         FloatingPanel.startTrackingKeyTriggers()
         let controller = PanelController(store: store)
         panelController = controller
-        captureController = CaptureController(capture: quickCapture, store: store) { [weak controller] priority in
+        captureController = CaptureController(capture: quickCapture, store: store) { [weak controller, weak self] priority in
+            // The first Alert or Urgent capture is when notification permission
+            // is asked for, never at launch.
+            self?.notifications.askPermissionIfNeeded(for: priority)
             // Same as before quick capture existed: Normal shows the panel
             // without taking focus; Alert and Urgent slide it in.
             if priority == .normal {
@@ -72,10 +77,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // behind the notch, so the panel must be reachable without it.
         controller.show()
 
+        notifications.start { [weak controller] in
+            PsstLog.alert.notice("notification clicked: bringing the panel forward")
+            controller?.bringToFront()
+        }
+        launchAtLogin.start()
+
         // Last, so an overdue item gets its one nudge on top of a panel that is
         // already up. Decisions live in PsstCore; this just runs them.
         let engine = NudgeEngine(store: store, idleSource: SystemIdleSource(), policy: timings.presence)
-        let coordinator = NudgeCoordinator(store: store, engine: engine, panel: controller)
+        let coordinator = NudgeCoordinator(store: store, engine: engine, panel: controller, notifications: notifications)
         nudgeCoordinator = coordinator
         coordinator.start()
     }

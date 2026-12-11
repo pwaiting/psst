@@ -1,15 +1,22 @@
 # Milestone 5: priority tiers live
 
-Status: **plan approved. Steps 0 to 9 and 9b are done in code, one or more
-commits each; 260 PsstCore tests passing. Hand-test checkpoints 1 and 2 passed.
-Checkpoint 3 (step 9b) is waiting for the user to run it. Steps 10, 12 and 13
-come after their report.** Nothing is pushed.
+Status: **all steps done in code (0 to 10, 12, 13; 11 dropped). 273 PsstCore
+tests passing (run on Linux in the cloud too). Hand-test checkpoints 1 and 2
+passed. The user chose (2026-12-11) to carry on in the cloud without waiting for
+checkpoint 3, so checkpoint 3 is folded into the final hand-test,
+`docs/milestone-5-handtest.md`.** The repo is on GitHub (pwaiting/psst).
 
 ## Resume here
 
-**Next = the user runs hand-test checkpoint 3 (step 9b). Do not start step 10
-(notifications) until they report back, and do not claim the 9b UI works until
-they confirm.** State at this note:
+**2026-12-11, cloud session:** steps 10, 12 and 13 were written in the cloud
+(Linux: PsstCore tests run there, the app itself could not be compiled). Also
+done: Undo after Done restores the exact prior state (`ItemStore.undoResolve`,
+a snoozed item stays snoozed), the dead `DeliveryPlan.highlight` is gone, and a
+"Got it" time in the future is repaired when the clock goes back. **Next = the
+user builds on the Mac and runs `docs/milestone-5-handtest.md`.** Do not claim
+the UI works until they confirm. The note below is the state before that.
+
+State at the earlier note:
 
 - Done and committed: steps 0 to 7 (PsstCore), step 8 (app layer), the
   checkpoint 1 fixes, step 9 (panel UI) and step 9b (after checkpoint 2: the

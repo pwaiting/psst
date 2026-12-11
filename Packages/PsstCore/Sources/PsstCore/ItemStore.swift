@@ -114,6 +114,32 @@ public final class ItemStore {
         }
     }
 
+    /// Undo after Done (or Drop): puts the item back exactly as it was just
+    /// before, from the copy the caller kept. A snoozed item comes back snoozed
+    /// with its original wake time, an escalated one stays escalated, and the
+    /// repeat clock is the one it had. Only the status fields and nudge
+    /// bookkeeping are restored; the text is the item's current text (nothing
+    /// is lost if it changed meanwhile). An item that was overdue gets a fresh
+    /// repeat clock rather than an instant nudge. Does nothing unless the item is
+    /// currently done or dropped and `previous` was active.
+    public func undoResolve(restoring previous: PsstItem) {
+        guard previous.isActive,
+              let index = items.firstIndex(where: { $0.id == previous.id }),
+              !items[index].isActive else { return }
+        var restored = previous
+        restored.title = items[index].title
+        // One exception to "exactly as it was": an item that was already overdue
+        // (not snoozed) would nudge the instant it came back. Its repeat clock
+        // restarts instead, as Undo always promised.
+        let time = now()
+        if restored.snoozedUntil == nil,
+           let due = NudgeScheduler.nextDueDate(for: restored, settings: settings), due <= time {
+            NudgeScheduler.startClock(&restored, at: time)
+        }
+        items[index] = restored
+        persist()
+    }
+
     /// Changes an item's text. Blank text is rejected and the original is kept.
     /// Returns true if the item now has the new text.
     @discardableResult

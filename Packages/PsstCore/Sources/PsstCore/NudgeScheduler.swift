@@ -228,6 +228,12 @@ public enum NudgeScheduler {
     public static func repairClocks(_ items: inout [PsstItem], now: Date) -> Bool {
         var changed = false
         for index in items.indices {
+            // A "Got it" stamped in the future would hide the next nudge's
+            // waiting mark until the old time came round again.
+            if let gotIt = items[index].gotItAt, gotIt > now {
+                items[index].gotItAt = now
+                changed = true
+            }
             if let last = items[index].lastNudgedAt, last > now {
                 items[index].lastNudgedAt = now
                 changed = true

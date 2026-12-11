@@ -24,6 +24,14 @@ import Testing
         #expect(partial.urgentIntervalMinutes == 10)
     }
 
+    @Test func theRemindersInboxIsOffUntilTurnedOnAndSurvivesARoundTrip() throws {
+        #expect(!AppSettings().remindersInbox)
+        var s = AppSettings()
+        s.remindersInbox = true
+        let back = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(s))
+        #expect(back.remindersInbox)
+    }
+
     @Test func aWrongTypeForOneFieldOnlyLosesThatField() throws {
         let s = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"alertIntervalMinutes": "lots", "celebration": false}"#.utf8))
         #expect(s.alertIntervalMinutes == 30)

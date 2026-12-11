@@ -32,6 +32,12 @@ public struct NudgeCues: Equatable, Sendable {
     public let offersSnooze: Bool
     /// The border to draw while a nudge is unanswered.
     public let pulse: Pulse
+    /// Show "Start" (M10): Alert and Urgent items not already in a block.
+    public let offersStart: Bool
+    /// A Start block is running: show the time left instead of Start.
+    public let focusing: Bool
+    /// A Start block ended: ask Done, More time or Stuck.
+    public let checkIn: Bool
 
     /// `now` is only used to leave out an item hidden by a snooze that hasn't
     /// ended: it isn't on screen, so it never pulses.
@@ -43,6 +49,10 @@ public struct NudgeCues: Equatable, Sendable {
         self.promoted = item.priority == .urgent && item.escalatedAt != nil
         self.offersGotIt = item.isActive && item.priority == .alert && awaiting
         self.offersSnooze = item.isActive && item.priority != .normal
+        self.focusing = item.isFocusing(at: now)
+        self.checkIn = item.isCheckInDue(at: now)
+        self.offersStart = item.isActive && item.priority != .normal && !focusing && !checkIn
+            && !item.isWaiting(at: now)
         if awaiting, item.priority != .normal, !item.isSnoozed(at: now) {
             self.pulse = self.escalated ? .escalatedPulse : .waitingPulse
         } else {

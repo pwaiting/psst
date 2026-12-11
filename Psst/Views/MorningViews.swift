@@ -120,6 +120,7 @@ struct RethinkCard: View {
     let commit: (Date) -> Bool
     let drop: () -> Void
     let keepGoing: () -> Void
+    let setFirstStep: (String?) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -127,6 +128,7 @@ struct RethinkCard: View {
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
+                FirstStepButton(current: item.firstStep, title: item.title, save: setFirstStep, label: "Make it smaller…")
                 SnoozeButton(actions: .timed(commit), title: item.title, size: .small, label: "Pick a real time…")
                 Button("Drop it", action: drop)
                     .help("Let it go. You can undo for 10 seconds.")
@@ -239,5 +241,144 @@ struct RepeatMenu: View {
         .fixedSize()
         .help(item.repeatRule?.text ?? "Repeat")
         .accessibilityLabel("Repeat: \(item.repeatRule?.text ?? "none")")
+    }
+}
+
+// MARK: - Start (M10)
+
+/// What the Start controls do for one item.
+struct StartActions {
+    /// The block length from Settings.
+    let minutes: Int
+    let start: () -> Void
+    let moreTime: (Int) -> Void
+    let stuck: () -> Void
+    let stop: () -> Void
+    let setFirstStep: (String?) -> Void
+}
+
+/// While a block runs: the minutes left, and a way to stop early.
+struct FocusTimeLeft: View {
+    let until: Date
+    let stop: () -> Void
+
+    var body: some View {
+        let minutes = max(Int((until.timeIntervalSinceNow / 60).rounded(.up)), 0)
+        HStack(spacing: 6) {
+            Image(systemName: "timer")
+            Text(minutes <= 1 ? "Under a minute left" : "\(minutes) min left")
+                .font(.callout)
+            Button("Stop", action: stop)
+                .controlSize(.small)
+                .help("End the block early. Nudges start again from now.")
+        }
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// When a block ends: Done, More time or Stuck. Stuck brings up the gentle
+/// "something else?" options.
+struct CheckInRow: View {
+    let item: PsstItem
+    let done: () -> Void
+    let start: StartActions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Time's up. How did it go?")
+                .font(.callout.weight(.medium))
+            HStack(spacing: 10) {
+                Button("Done", action: done)
+                    .controlSize(.large)
+                    .buttonStyle(.borderedProminent)
+                    .tint(item.priority.tint)
+                Menu("More time") {
+                    Button("10 more minutes") { start.moreTime(10) }
+                    Button("\(start.minutes) more minutes") { start.moreTime(start.minutes) }
+                }
+                .menuStyle(.button)
+                .controlSize(.large)
+                .fixedSize()
+                Button("Stuck", action: start.stuck)
+                    .controlSize(.large)
+                    .help("Find a smaller first step, pick a real time, or let it go.")
+            }
+        }
+    }
+}
+
+/// Adds or changes the optional first step, in a small popover that takes the
+/// keyboard while it is open (the panel itself never does).
+struct FirstStepButton: View {
+    let current: String?
+    let title: String
+    let save: (String?) -> Void
+    var label: String? = nil
+
+    @State private var editing = false
+
+    var body: some View {
+        Group {
+            if let label {
+                Button(label) { editing = true }
+                    .controlSize(.small)
+            } else {
+                Button {
+                    editing = true
+                } label: {
+                    Image(systemName: current == nil ? "list.bullet.indent" : "pencil")
+                }
+                .buttonStyle(.borderless)
+                .help(current == nil ? "Add a first step" : "Change the first step")
+                .accessibilityLabel(current == nil ? "Add a first step" : "Change the first step")
+            }
+        }
+        .popover(isPresented: $editing, arrowEdge: .bottom) {
+            FirstStepEditor(initial: current ?? "", title: title) { text in
+                save(text)
+                editing = false
+            } cancel: {
+                editing = false
+            }
+        }
+    }
+}
+
+private struct FirstStepEditor: View {
+    let title: String
+    let save: (String?) -> Void
+    let cancel: () -> Void
+    @State private var text: String
+
+    init(initial: String, title: String, save: @escaping (String?) -> Void, cancel: @escaping () -> Void) {
+        self.title = title
+        self.save = save
+        self.cancel = cancel
+        _text = State(initialValue: initial)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("What's the very first, tiny step?")
+                .font(.headline)
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            TextField("e.g. open the folder", text: $text)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { save(text) }
+            HStack {
+                Button("Cancel", action: cancel)
+                Spacer()
+                Button("Save") { save(text) }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 300)
+        .background(KeyboardClaim())
     }
 }

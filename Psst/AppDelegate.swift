@@ -8,6 +8,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let captureHotkey = CaptureHotkey()
     let notifications = NotificationService()
     let launchAtLogin = LaunchAtLogin()
+    let settingsStore: SettingsStore
+    let sound = NudgeSound()
+    private var settingsWindow: SettingsWindowController?
     /// Created once launching has finished, not in `init`: a window created
     /// before the app is up can pick up the wrong (light) appearance.
     private(set) var panelController: PanelController?
@@ -20,21 +23,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     override init() {
         // DEBUG builds may run the item clock off the real time (zero otherwise).
         let offset = timings.clockOffset
+        let settings = SettingsStore(storage: Self.makeSettingsStorage())
+        settingsStore = settings
+        let nudgeSettings = timings.nudgeSettings(for: settings.settings)
         do {
             let url = try FileItemStorage.defaultFileURL()
             store = try ItemStore(
                 storage: FileItemStorage(fileURL: url),
-                settings: timings.settings,
+                settings: nudgeSettings,
                 now: { Date().addingTimeInterval(offset) }
             )
         } catch {
             // The app quits right after launch (see below), so this empty
             // placeholder is never used to capture anything.
             startupError = error
-            store = try! ItemStore(storage: InMemoryItemStorage(), settings: timings.settings)
+            store = try! ItemStore(storage: InMemoryItemStorage(), settings: nudgeSettings)
         }
         quickCapture = QuickCapture(store: store, draftStorage: Self.makeDraftStorage())
         super.init()
+    }
+
+    /// `settings.json` beside the data file; in memory only if the folder
+    /// can't be found (logged).
+    private static func makeSettingsStorage() -> SettingsStorage {
+        do {
+            return FileSettingsStorage(fileURL: try FileSettingsStorage.defaultFileURL())
+        } catch {
+            PsstLog.panel.notice("settings file unavailable, keeping settings in memory only: \(error.localizedDescription, privacy: .public)")
+            return InMemorySettingsStorage()
+        }
+    }
+
+    /// Opens (or brings forward) the Settings window.
+    func showSettings() {
+        if settingsWindow == nil {
+            settingsWindow = SettingsWindowController(settings: settingsStore, sound: sound)
+        }
+        settingsWindow?.show()
+    }
+
+    /// Applies a Settings change everywhere it matters.
+    private func apply(_ settings: AppSettings) {
+        store.settings = timings.nudgeSettings(for: settings)
+        notifications.hideText = settings.hideNotificationText
+        nudgeCoordinator?.settingsChanged()
+        PsstLog.panel.notice("settings applied: alert=\(settings.alertIntervalMinutes)min urgent=\(settings.urgentIntervalMinutes)min quiet=\(settings.quietHours.enabled, privacy: .public) countdown=\(settings.countdownStyle.rawValue, privacy: .public) upNext=\(settings.upNextLimit) celebration=\(settings.celebration, privacy: .public) hideText=\(settings.hideNotificationText, privacy: .public)")
     }
 
     /// The kept-draft file lives beside the data file. If its folder can't be
@@ -60,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         EditFocus.startTracking()
         FloatingPanel.startTrackingKeyTriggers()
-        let controller = PanelController(store: store)
+        let controller = PanelController(store: store, settings: settingsStore, sound: sound)
         panelController = controller
         captureController = CaptureController(capture: quickCapture, store: store) { [weak controller, weak self] priority in
             // The first Alert or Urgent capture is when notification permission
@@ -92,7 +125,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Last, so an overdue item gets its one nudge on top of a panel that is
         // already up. Decisions live in PsstCore; this just runs them.
         let engine = NudgeEngine(store: store, idleSource: SystemIdleSource(), policy: timings.presence)
-        let coordinator = NudgeCoordinator(store: store, engine: engine, panel: controller, notifications: notifications)
+        engine.isQuiet = { [weak self] in
+            guard let self else { return false }
+            return self.settingsStore.settings.quietHours.contains(self.store.currentDate())
+        }
+        sound.soundName = { [weak self] cue in
+            (self?.settingsStore.settings ?? AppSettings()).soundName(for: cue)
+        }
+        notifications.hideText = settingsStore.settings.hideNotificationText
+        settingsStore.observe { [weak self] new in self?.apply(new) }
+        if let preserved = settingsStore.preservedUnreadableFile {
+            PsstLog.panel.notice("settings file was unreadable; kept at \(preserved.path, privacy: .public), using defaults")
+        }
+        let coordinator = NudgeCoordinator(store: store, engine: engine, panel: controller, notifications: notifications, sound: sound)
         nudgeCoordinator = coordinator
         coordinator.start()
     }

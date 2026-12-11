@@ -71,6 +71,9 @@ public struct NudgeRun: Equatable, Sendable {
     public var sample: PresenceSample?
     /// Items still held back because the user isn't reachable.
     public var held: Set<PsstItem.ID>
+    /// True when the pass ran in a quiet period (quiet hours, or later a busy
+    /// calendar event): Alerts were held and the plan has no sound.
+    public var quiet: Bool = false
 
     public static let idle = NudgeRun(nudges: [], plan: .nothing, sample: nil, held: [])
 }
@@ -100,7 +103,11 @@ public final class NudgeEngine {
 
     private let store: ItemStore
     private let idle: IdleSource
-    private let policy: PresencePolicy
+    /// Replaceable at run time (Settings may change it).
+    public var policy: PresencePolicy
+    /// Whether now is a quiet period. The app sets it from Settings (quiet
+    /// hours) and, later, the calendar. Default: never quiet.
+    public var isQuiet: @MainActor () -> Bool = { false }
     private var heldIDs: Set<PsstItem.ID> = []
 
     public init(store: ItemStore, idleSource: IdleSource, policy: PresencePolicy = .standard) {
@@ -133,8 +140,11 @@ public final class NudgeEngine {
         let sample = idle.sample()
         var deferring = Set<Priority>()
         var uncounting = Set<Priority>()
+        let quiet = isQuiet()
         for priority in Set(candidates.map(\.priority)) {
-            switch policy.treatment(for: priority, sample: sample) {
+            var treatment = policy.treatment(for: priority, sample: sample)
+            if quiet { treatment = QuietRule.treatment(for: priority, presence: treatment) }
+            switch treatment {
             case .deliver: break
             case .deliverUncounted: uncounting.insert(priority)
             case .hold: deferring.insert(priority)
@@ -158,11 +168,14 @@ public final class NudgeEngine {
             NudgeContext(
                 deferring: deferring, uncounting: uncounting, forgiving: forgiving, lookahead: lookahead))
         heldIDs = stillHeld
+        var plan = NudgeDelivery.plan(for: nudges)
+        if quiet { plan.sound = nil }
         return NudgeRun(
             nudges: nudges,
-            plan: NudgeDelivery.plan(for: nudges),
+            plan: plan,
             sample: sample,
-            held: stillHeld
+            held: stillHeld,
+            quiet: quiet
         )
     }
 
@@ -179,5 +192,20 @@ public final class NudgeEngine {
         }
         let poll = current.addingTimeInterval(Self.presencePollInterval)
         return .poll(at: min(poll, next ?? poll))
+    }
+}
+
+/// What a quiet period (quiet hours; later a busy calendar event) does to a
+/// due nudge, on top of presence: an Alert waits and arrives once, when the
+/// quiet period ends; an Urgent still arrives, without sound, and doesn't count
+/// as ignored. Anything presence already holds stays held.
+public enum QuietRule {
+    public static func treatment(for priority: Priority, presence: PresenceTreatment) -> PresenceTreatment {
+        if presence == .hold { return .hold }
+        switch priority {
+        case .normal: return presence
+        case .alert: return .hold
+        case .urgent: return .deliverUncounted
+        }
     }
 }

@@ -75,6 +75,10 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
   the window only applies when an item due now will be delivered: a run with
   nothing due never pulls anything in early. Focus can't be read without an
   entitlement a free build can't have, so Alerts ignore Focus.
+- **Settings** (M7, `docs/milestone-7.md`): saved at once to `settings.json`;
+  DEBUG overrides win over Settings intervals. Quiet hours: Alerts wait,
+  Urgents come silently and uncounted. Up next default 3 rows; a waiting item
+  is never hidden. Countdown off by default. Celebration on by default.
 - **Data file.** Stays version 1. Every `PsstItem` field added after the
   first release decodes with `decodeIfPresent`, so any older file opens.
 - **Unanswered nudge = pulsing border** (approved after checkpoint 2; replaces
@@ -151,6 +155,10 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
   PanelKeyAttribution.swift      Pure: why the panel's key status changed (log)
   NotificationRules.swift        Pure: when to ask permission, which banners
                                  stay, banner text (hide-text option)
+  AppSettings.swift              AppSettings, QuietHours, CountdownStyle,
+                                 settings.json storage, @Observable SettingsStore
+  PanelRules.swift               Pure Countdown (next nudge) and UpNext (short
+                                 list; a waiting item is never hidden)
   MorningReview.swift            Pure morning review: greeting, yesterday line,
                                  Fresh start offer; FreshStartUndo
   NudgeCues.swift                Pure per-item card rules: waiting mark, `pulse`
@@ -190,6 +198,8 @@ Psst/
                                  Space), registration + conflict detection
   Views/PanelView.swift          SwiftUI panel, EditableTitle, PendingUndo
   Views/MorningViews.swift       Morning review card, rethink card, Done today
+  Views/CountdownIndicator.swift Bar / ring / dots / minutes countdown
+  Settings/SettingsView.swift    Settings window (NSWindow + SwiftUI Form)
   Views/InlineTextEditor.swift   NSTextView-based multi-line editor (owns focus,
                                  caret and height; replaced SwiftUI TextField)
   Alerts/SystemIdleSource.swift  IdleSource over CGEventSource idle time and the
@@ -319,7 +329,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (291 at the time of writing):
+Run the model tests (310 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -361,9 +371,10 @@ hand-test (`docs/milestone-4.md`) is still owed.
 ran all 16 steps of `docs/milestone-5-handtest.md` (checkpoint 3 included) on
 2026-12-11: all passed, and the alert and lifecycle logs held no item text.
 
-**Milestone 6 is done in code** (`docs/milestone-6.md`), awaiting hand-test.
+**Milestones 6 and 7 are done in code** (`docs/milestone-6.md`,
+`docs/milestone-7.md`), awaiting hand-test.
 
-Next: milestones 7 to 12 in the agreed order (below), written in the cloud, one
+Next: milestones 8 to 12 in the agreed order (below), written in the cloud, one
 pull request each, each with its own hand-test checklist.
 
 Known minor issues:
@@ -391,7 +402,8 @@ Known minor issues:
 6. Morning carryover (Keep / Drop / Later), Done today list, Fresh start,
    "keeps getting snoozed" prompt. Done in code (291 tests); awaiting hand-test.
 7. Settings: alert intervals, sounds, hotkey, quiet hours, hide notification
-   text, countdown indicator, short Up next list, completion celebration.
+   text, countdown indicator, short Up next list, completion celebration. Done
+   in code (310 tests); awaiting hand-test.
 8. Natural-language capture ("tomorrow at 2pm") and due times; rapid capture.
 9. Repeating items (daily, weekdays, weekly, monthly, every N days, N days
    after Done; at most one overdue copy). First tester release after this.

@@ -17,8 +17,14 @@ the shoulder"). Menu-bar app (LSUIElement, bell icon) with a floating panel.
   time-dependent takes an injected clock.
 - The model type is `PsstItem`, not `Task` (collides with Swift concurrency).
 - Global hotkey: sindresorhus/KeyboardShortcuts 3.x.
-- Repo: https://github.com/pwaiting/psst. **Nothing is pushed yet. Do not push
-  until the user says so.**
+- Repo: https://github.com/pwaiting/psst (pushed 2026-12-11). Work happens on
+  a branch with one pull request per milestone; never push to `main`.
+- Cloud sessions run Linux: they can run the PsstCore tests (Swift 6.2 in
+  Docker, as a non-root user so the read-only-folder tests work) and
+  syntax-check the app with `swiftc -parse`, but can't compile the app. Each
+  milestone ends with a hand-test checklist for the user's Mac
+  (`docs/milestone-N-handtest.md`), and the first Mac build may surface
+  compiler errors to fix.
 
 Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
 
@@ -88,7 +94,21 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
   `in:` range on purpose: a moving "now" limit changed the selection by itself.
 - **Morning carryover.** Keep (re-offered each morning), Drop, Later (= snooze
   to a chosen time).
-- **Undo.** A 10-second Undo bar after Done.
+- **Undo.** A 10-second Undo bar after Done. Undo restores the exact prior
+  state (`ItemStore.undoResolve`): a snoozed item goes back to the snoozed list
+  with its wake time, escalation and the waiting mark come back. One exception:
+  an item that was already overdue gets a fresh repeat clock, never an instant
+  nudge.
+- **Notifications** (secondary channel). Permission is asked at the first
+  Alert/Urgent capture (or first nudge), never at launch. Banners are silent,
+  carry the item text, one per item (a repeat replaces it; over 3 at once is
+  one summary) and are removed when the item is answered (Done, Snooze, Got it,
+  Drop, priority change). Clicking one brings the panel forward. Denied: a
+  bell-menu line with a button to System Settings.
+- **Launch at login.** On by default once (release builds only; DEBUG never
+  registers by itself), never re-enabled after the user turns it off. Bell-menu
+  toggle follows the live status; a line appears when approval is needed or
+  registering failed.
 - **Inline editing.** Single or double click on item text starts an edit.
   Return or a blank click saves; Esc cancels; blank edits are rejected. The
   edit starts on mouseDown (immediately if Psst is already active). Focus
@@ -122,6 +142,8 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
   NudgeDelivery.swift            Pure DeliveryPlan: one sound per pass, show
                                  panel, highlight, notification drafts
   PanelKeyAttribution.swift      Pure: why the panel's key status changed (log)
+  NotificationRules.swift        Pure: when to ask permission, which banners
+                                 stay, banner text (hide-text option)
   NudgeCues.swift                Pure per-item card rules: waiting mark, `pulse`
                                  (none / waitingPulse / escalatedPulse), promoted
                                  label, offers Got it (Alert only) / Snooze
@@ -165,11 +187,15 @@ Psst/
   Alerts/NudgeCoordinator.swift  Wall-clock timer armed from engine.nextWake(),
                                  60 s heartbeat, wake/unlock/clock/zone/day
                                  triggers; runs the engine, carries out the plan
+  Alerts/NotificationService.swift  UNUserNotificationCenter: ask once, post,
+                                 remove answered banners, click -> panel
+  Lifecycle/LaunchAtLogin.swift  SMAppService.mainApp + LoginItemPolicy, menu
+                                 toggle, `lifecycle` log
   Alerts/NudgeSound.swift        System sounds per SoundCue (Glass, Funk, Sosumi x2)
   Alerts/DebugTimingOverride.swift  NudgeTimings: shipped values, or the DEBUG-only
                                  defaults override (see Build and test)
   Logging.swift                  Shared Loggers (PsstLog.panel / .edit / .capture /
-                                 .alert; PLANNED for M5: .lifecycle)
+                                 .alert / .lifecycle)
   Views/PriorityStyle.swift      Colours per priority (adaptive)
 ```
 
@@ -283,15 +309,14 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (260 at the time of writing):
+Run the model tests (273 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
 ```
 
 Read the app's logs (subsystem `com.pwaiting.Psst`; categories `appearance`,
-`panel`, `edit`, `capture`, `alert`; milestone 5 will add `lifecycle`, not yet
-implemented). Log at `notice` level or above so entries are persisted
+`panel`, `edit`, `capture`, `alert`, `lifecycle`). Log at `notice` level or above so entries are persisted
 (`debug`/`info` entries are not kept). Example:
 
 ```sh
@@ -318,24 +343,18 @@ milestone 4.
 ## Status
 
 Milestones 1 to 4 are done in code. Inline editing is complete and confirmed by
-hand-testing. Quick capture (milestone 4) is built, unit-tested and builds
-clean, but **its UI has not been hand-tested yet**: the user runs the checklist
-in `docs/milestone-4.md` (do not claim it works until they confirm). Nothing is
-pushed.
+hand-testing. Quick capture (milestone 4) is built and unit-tested; its UI
+hand-test (`docs/milestone-4.md`) is still owed.
 
-**Milestone 5 is in progress.** The plan is `docs/milestone-5.md` (approved;
-read its "Resume here" note first). Steps 0 to 9 and 9b are done in code: the
-spike, all of the pure PsstCore logic (260 tests passing), the app layer that
-runs it (step 8) and the panel UI (step 9: Got it, Snooze… menu and "Pick a
-time…" picker, Urgent without dismiss, promoted label, "waiting" mark).
-Hand-test checkpoints 1 and 2 passed. Step 9b, after checkpoint 2: the
-coalescing window no longer pulls items in early on a run with nothing due; an
-unanswered nudge now shows a pulsing border (the 4 s flash and
-`NudgeHighlights` are gone); the "N snoozed" line is a disclosure listing the
-snoozed items with Wake now, Done and Snooze…; the picker spells out the chosen
-time. **Hand-test checkpoint 3 is pending** (the user runs it; do not claim the
-9b UI works). Next after their report: step 10 (notifications), step 12 (launch
-at login), step 13 (docs).
+**Milestone 5 is done in code** (all steps; plan `docs/milestone-5.md`, read its
+"Resume here" note). Checkpoints 1 and 2 passed. Steps 10 (notifications), 12
+(launch at login) and 13 (docs), Undo-keeps-snooze and the dead
+`DeliveryPlan.highlight` removal were written in a cloud session that could not
+compile the app. **The user runs `docs/milestone-5-handtest.md`** (it includes
+checkpoint 3); do not claim the UI works until they confirm.
+
+Next: milestones 6 to 12 in the agreed order (below), written in the cloud, one
+pull request each, each with its own hand-test checklist.
 
 Known minor issues:
 
@@ -357,12 +376,23 @@ Known minor issues:
    tests; awaiting the user's hand-test. Plan and checklist:
    `docs/milestone-4.md`.
 5. Priority tiers live: notifications, sounds, repeats, escalation, Urgent
-   Done/Snooze flow, presence rule, launch at login. In progress: steps 0 to 9
-   and 9b done (PsstCore, 260 tests; nudging, pulse and the panel UI, snoozed
-   list); checkpoints 1 and 2 passed, awaiting hand-test checkpoint 3, then
-   steps 10, 12 and 13. Plan and checklist: `docs/milestone-5.md`.
-6. Morning carryover UI.
-7. Settings: alert intervals, sounds, hotkey.
+   Done/Snooze flow, presence rule, launch at login. Done in code (273 tests);
+   awaiting the user's hand-test `docs/milestone-5-handtest.md`.
+6. Morning carryover (Keep / Drop / Later), Done today list, Fresh start,
+   "keeps getting snoozed" prompt.
+7. Settings: alert intervals, sounds, hotkey, quiet hours, hide notification
+   text, countdown indicator, short Up next list, completion celebration.
+8. Natural-language capture ("tomorrow at 2pm") and due times; rapid capture.
+9. Repeating items (daily, weekdays, weekly, monthly, every N days, N days
+   after Done; at most one overdue copy). First tester release after this.
+10. Start button (25-minute block, then Done / More time / Stuck) and an
+    optional typed "first step" line. No AI breakdown (parked by the user).
+11. Apple Reminders "Psst" list as an inbox (Siri capture) and Shortcuts / URL
+    scheme.
+12. Desktop widget and calendar-aware hold.
+
+No points, levels or streaks, ever (decided): only an optional completion
+sound/animation and a Done today count.
 
 Roadmap (README only, not v1): iPhone input-only app with Siri/CarPlay
 capture, iCloud sync, idle-Mac push fallback for Urgent items,

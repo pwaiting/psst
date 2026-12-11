@@ -21,10 +21,13 @@ struct PanelView: View {
     }
 }
 
-/// The most recent Done, kept briefly so it can be undone.
+/// The most recent Done, kept briefly so it can be undone. `before` is the
+/// item exactly as it was, so Undo restores it as it was (snoozed items stay
+/// snoozed with their wake time).
 private struct RecentlyDone: Equatable {
-    let id: PsstItem.ID
-    let title: String
+    let before: PsstItem
+    var id: PsstItem.ID { before.id }
+    var title: String { before.title }
 }
 
 private struct PanelContent: View {
@@ -79,7 +82,7 @@ private struct PanelContent: View {
 
             if let recentlyDone {
                 UndoBar(title: recentlyDone.title) {
-                    store.reopen(recentlyDone.id)
+                    store.undoResolve(restoring: recentlyDone.before)
                     self.recentlyDone = nil
                 }
                 .task(id: recentlyDone.id) {
@@ -182,8 +185,9 @@ private struct PanelContent: View {
             item=\(item.id.uuidString, privacy: .public)
             """)
         withAnimation(.easeInOut(duration: 0.2)) {
+            let before = store.item(id: item.id) ?? item
             store.complete(item.id)
-            recentlyDone = RecentlyDone(id: item.id, title: item.title)
+            recentlyDone = RecentlyDone(before: before)
         }
     }
 }

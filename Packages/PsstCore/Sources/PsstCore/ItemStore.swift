@@ -70,12 +70,13 @@ public final class ItemStore {
     /// Captures a thought. Returns nil only if the text is empty or whitespace.
     /// The text is otherwise stored exactly as typed.
     @discardableResult
-    public func add(title: String, priority: Priority = .normal, dueAt: Date? = nil) -> PsstItem? {
+    public func add(title: String, priority: Priority = .normal, dueAt: Date? = nil, repeatRule: RepeatRule? = nil) -> PsstItem? {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return nil
         }
         var item = PsstItem(title: title, priority: priority, createdAt: now())
         item.dueAt = dueAt
+        item.repeatRule = repeatRule
         items.append(item)
         persist()
         return item
@@ -93,13 +94,42 @@ public final class ItemStore {
         persist()
     }
 
-    public func complete(_ id: PsstItem.ID) {
+    /// Marks an item done. A repeating item's next occurrence is added at the
+    /// same time (returned, for the Undo bar's "next: …").
+    @discardableResult
+    public func complete(_ id: PsstItem.ID) -> PsstItem? {
         resolve(id, as: .done)
+        return spawnNextOccurrence(of: id)
     }
 
-    /// Drops an item. It stays in the data file with status `dropped`.
-    public func drop(_ id: PsstItem.ID) {
+    /// Drops an item. It stays in the data file with status `dropped`. For a
+    /// repeating item this skips this time: the next occurrence still comes.
+    @discardableResult
+    public func drop(_ id: PsstItem.ID) -> PsstItem? {
         resolve(id, as: .dropped)
+        return spawnNextOccurrence(of: id)
+    }
+
+    /// Sets, changes or stops (nil) an item's repeat. A rule that needs a
+    /// weekday or a day of the month and has none takes them from the item's
+    /// due time (or today). A repeating item with no due time gets the next
+    /// occurrence as its due time, so it waits out of sight until then.
+    public func setRepeat(_ id: PsstItem.ID, to rule: RepeatRule?) {
+        let time = now()
+        mutate(id) { item in
+            guard var rule else {
+                item.repeatRule = nil
+                return
+            }
+            let anchor = item.dueAt ?? time
+            if rule.kind == .weekly, rule.weekdays.isEmpty {
+                rule = .weekly(on: [calendar.component(.weekday, from: anchor)])
+            }
+            item.repeatRule = rule
+            if item.dueAt == nil {
+                item.dueAt = rule.firstOccurrence(now: time, calendar: calendar)
+            }
+        }
     }
 
     /// Brings a done or dropped item back, for undoing an accidental Done.
@@ -127,6 +157,7 @@ public final class ItemStore {
         guard previous.isActive,
               let index = items.firstIndex(where: { $0.id == previous.id }),
               !items[index].isActive else { return }
+        withdrawSpawn(of: previous.id)
         var restored = previous
         restored.title = items[index].title
         // One exception to "exactly as it was": an item that was already overdue
@@ -420,6 +451,44 @@ public final class ItemStore {
             guard $0.status == .done, let resolved = $0.resolvedAt else { return false }
             return resolved >= yesterday && resolved < today
         }
+    }
+
+    // MARK: - Repeats
+
+    /// After a repeating item is resolved: add its next occurrence, unless one
+    /// is already open (so missed days never pile up).
+    private func spawnNextOccurrence(of id: PsstItem.ID) -> PsstItem? {
+        guard let finished = item(id: id), !finished.isActive, let rule = finished.repeatRule else { return nil }
+        let time = now()
+        // Only one open occurrence of a series, ever.
+        if items.contains(where: { $0.isActive && $0.spawnedFrom == finished.id }) { return nil }
+
+        let clock = finished.dueAt.map { calendar.dateComponents([.hour, .minute], from: $0) }
+        let hour = clock?.hour ?? NaturalDate.defaultHour
+        let minute = clock?.minute ?? 0
+        let after = max(time, finished.dueAt ?? time)
+        guard let due = rule.next(
+            after: after, previousDue: finished.dueAt, doneAt: time,
+            hour: hour, minute: minute, calendar: calendar
+        ) else { return nil }
+
+        // A promoted Alert goes back to Alert for the next time.
+        let priority: Priority = finished.escalatedAt != nil ? .alert : finished.priority
+        var next = PsstItem(title: finished.title, priority: priority, createdAt: time)
+        next.dueAt = due
+        next.repeatRule = rule
+        next.spawnedFrom = finished.id
+        items.append(next)
+        persist()
+        return next
+    }
+
+    /// Undo of a repeating item's Done or Drop: the occurrence it added is
+    /// dropped (kept in the file, never deleted) if nobody has touched it.
+    private func withdrawSpawn(of id: PsstItem.ID) {
+        guard let index = items.firstIndex(where: { $0.isActive && $0.spawnedFrom == id }) else { return }
+        items[index].status = .dropped
+        items[index].resolvedAt = now()
     }
 
     // MARK: - Internals

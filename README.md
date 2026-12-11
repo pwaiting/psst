@@ -48,8 +48,14 @@ How the repeats work:
   Optionally pick Normal / Alert / Urgent first.
 - Priority tiers with repeats and escalation, as above.
 - Morning carryover: the first time you launch or wake the Mac on a new day,
-  yesterday's unfinished items come back with Keep / Drop / Later.
-- Simple settings: alert intervals, sounds, hotkey.
+  yesterday's unfinished items come back with Keep / Drop / Later, or a one-tap
+  Fresh start for a big pile. A "Done today" list, and no streaks or points.
+- Dates in plain words: "call the dentist tomorrow at 2pm" or "meds every day
+  at 9pm". Due items wait out of sight and nudge at their time.
+- Repeating items: daily, weekdays, weekly, monthly, every N days, or N days
+  after done. Missed days never pile up.
+- Simple settings: alert intervals, sounds, hotkey, quiet hours, a countdown to
+  the next nudge.
 
 ## Building
 

@@ -57,6 +57,10 @@ struct CaptureView: View {
                     Image(systemName: "calendar")
                     Text("Due \(SnoozedList.wakeText(parsed.dueAt, now: store.currentDate()))")
                         .font(.callout.weight(.medium))
+                    if let rule = parsed.repeatRule {
+                        Label(rule.text, systemImage: "arrow.triangle.2.circlepath")
+                            .font(.caption)
+                    }
                     if capture.draft.priority == .normal {
                         Text("as Alert")
                             .font(.caption)

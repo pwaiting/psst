@@ -8,6 +8,15 @@ public struct ParsedCapture: Equatable, Sendable {
     public var dueAt: Date
     /// The words that were read as a date ("tomorrow at 2pm"), for the preview.
     public var phrase: String
+    /// "every monday", "daily", "every 3 days", "2 days after done" (M9).
+    public var repeatRule: RepeatRule?
+
+    public init(title: String, dueAt: Date, phrase: String, repeatRule: RepeatRule? = nil) {
+        self.title = title
+        self.dueAt = dueAt
+        self.phrase = phrase
+        self.repeatRule = repeatRule
+    }
 }
 
 /// Reads dates and times out of captured text: "call the dentist tomorrow at
@@ -34,6 +43,7 @@ public enum NaturalDate {
         var weekday: (number: Int, next: Bool)?
         var time: (hour: Int, minute: Int)?
         var relative: Date?
+        var rule: RepeatRule?
 
         func take(_ pattern: String, _ handle: ([String?]) -> Bool) {
             guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return }
@@ -49,6 +59,70 @@ public enum NaturalDate {
                     return
                 }
             }
+        }
+
+        // 0. Repeats (M9). These come first so "every monday" isn't read as
+        // just "monday".
+        let dayNames = #"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues|tue|wed|thurs|thur|thu|fri|sat|sun)"#
+        take(#"\bevery\s+("# + dayNames + #"(?:\s*(?:,|and|&)\s*"# + dayNames + #")*)\b"#) { g in
+            guard rule == nil, let list = g[1] else { return false }
+            let found = list
+                .components(separatedBy: CharacterSet(charactersIn: ", &"))
+                .filter { !$0.isEmpty && $0 != "and" }
+                .compactMap(weekdayNumber)
+            guard !found.isEmpty else { return false }
+            rule = .weekly(on: Array(Set(found)))
+            return true
+        }
+        take(#"\bevery\s+(morning|afternoon|evening|night)\b"#) { g in
+            guard rule == nil else { return false }
+            rule = .daily
+            switch g[1] {
+            case "morning": time = (9, 0)
+            case "afternoon": time = (15, 0)
+            case "evening": time = (18, 0)
+            default: time = (20, 0)
+            }
+            return true
+        }
+        take(#"\b(?:every\s+day|each\s+day|daily)\b"#) { _ in
+            guard rule == nil else { return false }
+            rule = .daily
+            return true
+        }
+        take(#"\bevery\s+other\s+day\b"#) { _ in
+            guard rule == nil else { return false }
+            rule = .every(2)
+            return true
+        }
+        take(#"\b(?:every\s+weekday|(?:on\s+)?weekdays)\b"#) { _ in
+            guard rule == nil else { return false }
+            rule = .weekdaysOnly
+            return true
+        }
+        take(#"\b(\d{1,3})\s+days?\s+after\s+(?:done|finishing|completion|completing)\b"#) { g in
+            guard rule == nil, let n = g[1].flatMap(Int.init), n > 0 else { return false }
+            rule = .afterDone(n)
+            return true
+        }
+        take(#"\bevery\s+(\d{1,3})\s+(days?|weeks?)\b"#) { g in
+            guard rule == nil, let n = g[1].flatMap(Int.init), n > 0, let unit = g[2] else { return false }
+            rule = .every(unit.hasPrefix("w") ? n * 7 : n)
+            return true
+        }
+        take(#"\b(?:every\s+week|weekly)\b"#) { _ in
+            guard rule == nil else { return false }
+            rule = RepeatRule(.weekly)  // the weekday comes from the first due date
+            return true
+        }
+        take(#"\b(?:every\s+month|monthly)(?:\s+on\s+the\s+(\d{1,2})(?:st|nd|rd|th)?)?\b"#) { g in
+            guard rule == nil else { return false }
+            if let d = g[1].flatMap(Int.init), (1...31).contains(d) {
+                rule = .monthly(on: d)
+            } else {
+                rule = RepeatRule(.monthly, interval: monthlyFromDueMarker)  // day from the first due date
+            }
+            return true
         }
 
         // 1. Relative: "in 20 min", "in 2 hours", "in 3 days", "in a week".
@@ -165,8 +239,16 @@ public enum NaturalDate {
         guard !removed.isEmpty else { return nil }
 
         // Work out the moment.
-        let due: Date
-        if let relative {
+        var due: Date
+        if let rule, relative == nil, day == nil, weekday == nil {
+            // A repeat with no starting day starts at its next occurrence.
+            let (h, m) = time ?? (defaultHour, 0)
+            var probe = rule
+            if probe.kind == .weekly, probe.weekdays.isEmpty { probe = .daily }
+            if monthlyFromDue(rule) { probe = .daily }
+            guard let first = probe.firstOccurrence(now: now, calendar: calendar, hour: h, minute: m) else { return nil }
+            due = first
+        } else if let relative {
             due = relative
         } else {
             let today = calendar.startOfDay(for: now)
@@ -192,6 +274,18 @@ public enum NaturalDate {
             }
         }
 
+        // A weekly or monthly repeat with no day of its own takes the first
+        // due date's.
+        if var r = rule {
+            if r.kind == .weekly, r.weekdays.isEmpty {
+                r = .weekly(on: [calendar.component(.weekday, from: due)])
+            }
+            if r.kind == .monthly, monthlyFromDue(r) {
+                r = .monthly(on: calendar.component(.day, from: due))
+            }
+            rule = r
+        }
+
         // Take the phrase out of the text.
         var title = text
         for range in removed.sorted(by: { $0.location > $1.location }) {
@@ -204,8 +298,15 @@ public enum NaturalDate {
             .sorted { $0.location < $1.location }
             .map { ns.substring(with: $0).trimmingCharacters(in: .whitespaces) }
             .joined(separator: " ")
-        return ParsedCapture(title: title, dueAt: due, phrase: phrase)
+        return ParsedCapture(title: title, dueAt: due, phrase: phrase, repeatRule: rule)
     }
+
+    /// The monthly rule above was made with `dayOfMonth: 0`, which `RepeatRule`
+    /// clamps to 1; the marker is kept in `interval` instead.
+    static func monthlyFromDue(_ rule: RepeatRule) -> Bool {
+        rule.kind == .monthly && rule.interval == monthlyFromDueMarker
+    }
+    static let monthlyFromDueMarker = 99
 
     // MARK: - Helpers
 

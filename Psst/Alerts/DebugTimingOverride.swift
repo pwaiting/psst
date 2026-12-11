@@ -25,6 +25,10 @@ import PsstCore
 struct NudgeTimings {
     var settings = NudgeSettings()
     var presence = PresencePolicy.standard
+    /// DEBUG only (`PsstDebugClockOffset`, seconds, may be negative): Psst's
+    /// item clock runs this far from the real time, so the morning review can
+    /// be hand-tested without waiting for tomorrow. Zero in release builds.
+    var clockOffset: TimeInterval = 0
     /// Human-readable list of what was overridden; empty when nothing was.
     var overrides: [String] = []
 
@@ -62,6 +66,13 @@ struct NudgeTimings {
         if let value = seconds("PsstDebugLateTolerance") {
             timings.settings.lateTolerance = value
             timings.overrides.append("lateTolerance=\(value)s")
+        }
+        if defaults.object(forKey: "PsstDebugClockOffset") != nil {
+            let value = defaults.double(forKey: "PsstDebugClockOffset")
+            if value.isFinite, value != 0 {
+                timings.clockOffset = value
+                timings.overrides.append("clockOffset=\(value)s")
+            }
         }
         if timings.presence.awayThreshold < timings.presence.presentThreshold {
             // The middle band would be empty or inverted. Say so rather than guess.

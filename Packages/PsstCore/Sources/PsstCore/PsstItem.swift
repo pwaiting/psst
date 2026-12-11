@@ -65,6 +65,15 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
     /// existed still decode.
     public var gotItAt: Date?
 
+    /// How many times the user has pushed this item back: each Snooze, and
+    /// each morning it was carried over (Keep or Later). At
+    /// `PsstItem.rethinkThreshold` the card gently offers other ways out.
+    /// "Keep going" or committing to a real time resets it.
+    public var deferrals: Int
+
+    /// Pushed back this many times, the card asks if something else would help.
+    public static let rethinkThreshold = 3
+
     public init(
         id: UUID = UUID(),
         title: String,
@@ -83,6 +92,56 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         self.ignoredNudges = 0
         self.escalatedAt = nil
         self.gotItAt = nil
+        self.deferrals = 0
+    }
+
+    // Decoding is written out so that every field added after the first
+    // release is optional in the file: a file written by an older Psst always
+    // opens, and nothing in it is lost.
+    private enum CodingKeys: String, CodingKey {
+        case id, title, priority, status, createdAt, resolvedAt, snoozedUntil
+        case lastNudgedAt, awaitingAcknowledgement, ignoredNudges, escalatedAt, gotItAt
+        case deferrals
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        priority = try c.decode(Priority.self, forKey: .priority)
+        status = try c.decode(Status.self, forKey: .status)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        resolvedAt = try c.decodeIfPresent(Date.self, forKey: .resolvedAt)
+        snoozedUntil = try c.decodeIfPresent(Date.self, forKey: .snoozedUntil)
+        lastNudgedAt = try c.decodeIfPresent(Date.self, forKey: .lastNudgedAt)
+        awaitingAcknowledgement = try c.decodeIfPresent(Bool.self, forKey: .awaitingAcknowledgement) ?? false
+        ignoredNudges = try c.decodeIfPresent(Int.self, forKey: .ignoredNudges) ?? 0
+        escalatedAt = try c.decodeIfPresent(Date.self, forKey: .escalatedAt)
+        gotItAt = try c.decodeIfPresent(Date.self, forKey: .gotItAt)
+        deferrals = try c.decodeIfPresent(Int.self, forKey: .deferrals) ?? 0
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(title, forKey: .title)
+        try c.encode(priority, forKey: .priority)
+        try c.encode(status, forKey: .status)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encodeIfPresent(resolvedAt, forKey: .resolvedAt)
+        try c.encodeIfPresent(snoozedUntil, forKey: .snoozedUntil)
+        try c.encodeIfPresent(lastNudgedAt, forKey: .lastNudgedAt)
+        try c.encode(awaitingAcknowledgement, forKey: .awaitingAcknowledgement)
+        try c.encode(ignoredNudges, forKey: .ignoredNudges)
+        try c.encodeIfPresent(escalatedAt, forKey: .escalatedAt)
+        try c.encodeIfPresent(gotItAt, forKey: .gotItAt)
+        try c.encode(deferrals, forKey: .deferrals)
+    }
+
+    /// True once the user has pushed this item back often enough that the card
+    /// offers to rethink it (pick a real time, drop it, or keep going).
+    public var offersRethink: Bool {
+        isActive && deferrals >= Self.rethinkThreshold
     }
 
     public var isActive: Bool { status == .active }

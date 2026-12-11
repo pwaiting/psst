@@ -18,9 +18,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var nudgeCoordinator: NudgeCoordinator?
 
     override init() {
+        // DEBUG builds may run the item clock off the real time (zero otherwise).
+        let offset = timings.clockOffset
         do {
             let url = try FileItemStorage.defaultFileURL()
-            store = try ItemStore(storage: FileItemStorage(fileURL: url), settings: timings.settings)
+            store = try ItemStore(
+                storage: FileItemStorage(fileURL: url),
+                settings: timings.settings,
+                now: { Date().addingTimeInterval(offset) }
+            )
         } catch {
             // The app quits right after launch (see below), so this empty
             // placeholder is never used to capture anything.

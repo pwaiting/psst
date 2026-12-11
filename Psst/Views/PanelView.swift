@@ -21,13 +21,27 @@ struct PanelView: View {
     }
 }
 
-/// The most recent Done, kept briefly so it can be undone. `before` is the
-/// item exactly as it was, so Undo restores it as it was (snoozed items stay
-/// snoozed with their wake time).
-private struct RecentlyDone: Equatable {
-    let before: PsstItem
-    var id: PsstItem.ID { before.id }
-    var title: String { before.title }
+/// The most recent Done, Drop or Fresh start, kept for 10 seconds so it can be
+/// undone. `before` is the item exactly as it was, so Undo restores it as it
+/// was (snoozed items stay snoozed with their wake time).
+enum PendingUndo: Equatable {
+    case resolved(before: PsstItem, verb: String)
+    case freshStart(FreshStartUndo)
+
+    /// Restarts the 10-second timer whenever a new action replaces the old one.
+    var key: String {
+        switch self {
+        case .resolved(let before, let verb): "\(verb)-\(before.id.uuidString)"
+        case .freshStart(let undo): "fresh-\(undo.until.timeIntervalSince1970)-\(undo.count)"
+        }
+    }
+
+    var text: String {
+        switch self {
+        case .resolved(let before, let verb): "\(verb): \(before.title)"
+        case .freshStart(let undo): undo.count == 1 ? "Moved 1 item to later" : "Moved \(undo.count) items to later"
+        }
+    }
 }
 
 private struct PanelContent: View {
@@ -35,12 +49,18 @@ private struct PanelContent: View {
     /// Only here so the view body re-runs on every timeline tick.
     let tick: Date
 
-    @State private var recentlyDone: RecentlyDone?
+    @State private var pendingUndo: PendingUndo?
+    /// The Done today list starts collapsed.
+    @State private var doneTodayExpanded = false
     /// The snoozed list starts collapsed, and collapses again once it is empty.
     @State private var snoozedExpanded = false
 
     var body: some View {
-        let items = store.visibleItems()
+        let review = store.morningReview()
+        // A Normal item waiting in the morning review is shown there only, not
+        // twice. Alert and Urgent items stay on the list: they nudge.
+        let inReview = Set(review?.items.filter { $0.priority == .normal }.map(\.id) ?? [])
+        let items = store.visibleItems().filter { !inReview.contains($0.id) }
         let snoozed = store.snoozedItems()
 
         VStack(spacing: 0) {
@@ -48,16 +68,38 @@ private struct PanelContent: View {
                 SaveErrorBanner()
             }
 
-            if let focus = items.first {
+            if items.first != nil || review != nil {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        FocusCard(
-                            item: focus,
-                            marks: marks(for: focus),
-                            actions: actions(for: focus, from: "focus card")
-                        )
-                        // A new focus item must not inherit the old one's edit state.
-                        .id(focus.id)
+                        if let review {
+                            MorningReviewCard(
+                                review: review,
+                                now: store.currentDate(),
+                                keep: { carryoverKeep($0) },
+                                drop: { carryoverDrop($0) },
+                                later: { item, time in carryoverLater(item, until: time) },
+                                keepRest: { keepRest() },
+                                freshStart: { freshStart(until: $0) }
+                            )
+                        }
+                        if let focus = items.first {
+                            FocusCard(
+                                item: focus,
+                                marks: marks(for: focus),
+                                actions: actions(for: focus, from: "focus card")
+                            )
+                            // A new focus item must not inherit the old one's edit state.
+                            .id(focus.id)
+
+                            if focus.offersRethink {
+                                RethinkCard(
+                                    item: focus,
+                                    commit: { commit(focus, until: $0) },
+                                    drop: { dropFromRethink(focus) },
+                                    keepGoing: { keepGoing(focus) }
+                                )
+                            }
+                        }
 
                         let rest = items.dropFirst()
                         if !rest.isEmpty {
@@ -80,15 +122,23 @@ private struct PanelContent: View {
                 EmptyState()
             }
 
-            if let recentlyDone {
-                UndoBar(title: recentlyDone.title) {
-                    store.undoResolve(restoring: recentlyDone.before)
-                    self.recentlyDone = nil
+            if let pendingUndo {
+                UndoBar(text: pendingUndo.text) {
+                    undo(pendingUndo)
                 }
-                .task(id: recentlyDone.id) {
+                .task(id: pendingUndo.key) {
                     try? await Task.sleep(for: .seconds(10))
-                    if !Task.isCancelled { self.recentlyDone = nil }
+                    if !Task.isCancelled { self.pendingUndo = nil }
                 }
+            }
+
+            let doneToday = store.doneToday()
+            if !doneToday.isEmpty {
+                DoneTodaySection(
+                    items: doneToday,
+                    expanded: $doneTodayExpanded,
+                    notDone: { notDone($0) }
+                )
             }
 
             if !snoozed.isEmpty {
@@ -174,6 +224,92 @@ private struct PanelContent: View {
         }
     }
 
+    // MARK: Undo, morning review, Done today, rethink
+
+    private func undo(_ action: PendingUndo) {
+        switch action {
+        case .resolved(let before, let verb):
+            log.notice("undo \(verb, privacy: .public) item=\(before.id.uuidString, privacy: .public)")
+            store.undoResolve(restoring: before)
+        case .freshStart(let undo):
+            log.notice("undo fresh start: \(undo.count) item(s)")
+            store.undoFreshStart(undo)
+        }
+        pendingUndo = nil
+    }
+
+    private func carryoverKeep(_ item: PsstItem) {
+        log.notice("morning: keep item=\(item.id.uuidString, privacy: .public)")
+        withAnimation(.easeInOut(duration: 0.2)) { store.carryoverKeep(item.id) }
+    }
+
+    private func carryoverDrop(_ item: PsstItem) {
+        log.notice("morning: drop item=\(item.id.uuidString, privacy: .public)")
+        withAnimation(.easeInOut(duration: 0.2)) {
+            if let before = store.carryoverDrop(item.id) {
+                pendingUndo = .resolved(before: before, verb: "Dropped")
+            }
+        }
+    }
+
+    @discardableResult
+    private func carryoverLater(_ item: PsstItem, until time: Date) -> Bool {
+        do {
+            try store.carryoverLater(item.id, until: time)
+            log.notice("morning: later item=\(item.id.uuidString, privacy: .public)")
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func keepRest() {
+        log.notice("morning: keep the rest")
+        withAnimation(.easeInOut(duration: 0.2)) { store.keepRestOfCarryover() }
+    }
+
+    @discardableResult
+    private func freshStart(until time: Date) -> Bool {
+        do {
+            let undo = try store.freshStart(until: time)
+            log.notice("morning: fresh start moved \(undo.count) item(s)")
+            pendingUndo = .freshStart(undo)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func notDone(_ item: PsstItem) {
+        log.notice("done today: not done item=\(item.id.uuidString, privacy: .public)")
+        store.reopen(item.id)
+    }
+
+    @discardableResult
+    private func commit(_ item: PsstItem, until time: Date) -> Bool {
+        do {
+            try store.commit(item.id, until: time)
+            log.notice("rethink: real time item=\(item.id.uuidString, privacy: .public)")
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func dropFromRethink(_ item: PsstItem) {
+        log.notice("rethink: drop item=\(item.id.uuidString, privacy: .public)")
+        let before = store.item(id: item.id) ?? item
+        withAnimation(.easeInOut(duration: 0.2)) {
+            store.drop(item.id)
+            pendingUndo = .resolved(before: before, verb: "Dropped")
+        }
+    }
+
+    private func keepGoing(_ item: PsstItem) {
+        log.notice("rethink: keep going item=\(item.id.uuidString, privacy: .public)")
+        store.keepGoing(item.id)
+    }
+
     private func complete(_ item: PsstItem, from source: String) {
         // Diagnostic: records which control fired and the event behind it, so an
         // unexpected completion can be traced. Never logs the item's text.
@@ -187,7 +323,7 @@ private struct PanelContent: View {
         withAnimation(.easeInOut(duration: 0.2)) {
             let before = store.item(id: item.id) ?? item
             store.complete(item.id)
-            recentlyDone = RecentlyDone(before: before)
+            pendingUndo = .resolved(before: before, verb: "Done")
         }
     }
 }
@@ -204,7 +340,7 @@ private struct ItemMarks {
 }
 
 /// What the buttons on a card do.
-private struct ItemActions {
+struct ItemActions {
     let done: () -> Void
     let rename: (String) -> Bool
     let gotIt: () -> Void
@@ -310,7 +446,7 @@ private struct ItemRow: View {
 
 /// The menu's fixed times plus "Pick a time…". Every entry has equal weight and
 /// none is highlighted or chosen for the user: snoozing is a decision.
-private struct SnoozeMenuItems: View {
+struct SnoozeMenuItems: View {
     let actions: ItemActions
     let onPickATime: () -> Void
 
@@ -324,21 +460,22 @@ private struct SnoozeMenuItems: View {
 }
 
 /// "Snooze…" on a card. Opens the menu; "Pick a time…" opens the date picker.
-private struct SnoozeButton: View {
+struct SnoozeButton: View {
     let actions: ItemActions
     let title: String
     var size: ControlSize = .large
+    var label: String = "Snooze…"
     @State private var showPicker = false
 
     var body: some View {
-        Menu("Snooze…") {
+        Menu(label) {
             SnoozeMenuItems(actions: actions) { showPicker = true }
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .controlSize(size)
         .fixedSize()
-        .accessibilityLabel("Snooze: \(title)")
+        .accessibilityLabel("\(label) \(title)")
         .popover(isPresented: $showPicker, arrowEdge: .bottom) {
             SnoozePickerPopover(actions: actions) { showPicker = false }
         }
@@ -377,7 +514,7 @@ private struct SnoozeRowMenu: View {
 /// Gives the window it is in the keyboard as soon as it appears. For the date
 /// picker's popover: clicking "Snooze…" no longer makes the panel key, so the
 /// picker has to ask for focus itself.
-private struct KeyboardClaim: NSViewRepresentable {
+struct KeyboardClaim: NSViewRepresentable {
     func makeNSView(context: Context) -> ClaimingView { ClaimingView() }
     func updateNSView(_ view: ClaimingView, context: Context) {}
 
@@ -398,7 +535,7 @@ private struct KeyboardClaim: NSViewRepresentable {
 
 /// "Pick a time…": a calendar and clock. Snooze stays disabled until the time is
 /// in the future. Its popover takes the keyboard while open (`KeyboardClaim`).
-private struct SnoozePickerPopover: View {
+struct SnoozePickerPopover: View {
     let actions: ItemActions
     let close: () -> Void
 
@@ -739,12 +876,12 @@ private struct EditableTitle: View {
 // MARK: - Supporting views
 
 private struct UndoBar: View {
-    let title: String
+    let text: String
     let onUndo: () -> Void
 
     var body: some View {
         HStack {
-            Text("Done: \(title)")
+            Text(text)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer()

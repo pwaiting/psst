@@ -100,6 +100,22 @@ final class NudgeCoordinator {
             PsstLog.alert.notice("run (\(trigger.rawValue, privacy: .public)): nothing to deliver, held=\(result.held.count)")
         }
         logHoldChange(result, trigger: trigger)
+        offerMorningReview(trigger)
+    }
+
+    /// The day this session last brought the morning review forward.
+    private var morningShownDay: Date?
+
+    /// The first time Psst runs or the Mac wakes on a new day with
+    /// yesterday's items waiting, the panel comes forward (silently) showing the
+    /// morning review. Once a day; the review itself stays until answered.
+    private func offerMorningReview(_ trigger: Trigger) {
+        guard trigger != .timer, store.morningReview() != nil else { return }
+        let today = Calendar.current.startOfDay(for: store.currentDate())
+        guard morningShownDay != today else { return }
+        morningShownDay = today
+        PsstLog.alert.notice("morning review waiting (\(trigger.rawValue, privacy: .public)): showing the panel")
+        panel.slideIn()
     }
 
     /// Logs when the held set changes, with the presence reading that caused it.

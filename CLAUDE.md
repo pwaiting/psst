@@ -75,6 +75,8 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
   the window only applies when an item due now will be delivered: a run with
   nothing due never pulls anything in early. Focus can't be read without an
   entitlement a free build can't have, so Alerts ignore Focus.
+- **Data file.** Stays version 1. Every `PsstItem` field added after the
+  first release decodes with `decodeIfPresent`, so any older file opens.
 - **Unanswered nudge = pulsing border** (approved after checkpoint 2; replaces
   the 4 s flash). While a nudge is unanswered (`showsAwaitingMark`), the card
   and its "Up next" row show a slow pulsing border in the priority's colour. It
@@ -92,8 +94,13 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
   spells out the chosen date and time beside the Snooze button. What it shows is
   what is stored: `SnoozeChoices.pickedTime` (whole minute). The picker has no
   `in:` range on purpose: a moving "now" limit changed the selection by itself.
-- **Morning carryover.** Keep (re-offered each morning), Drop, Later (= snooze
-  to a chosen time).
+- **Morning carryover** (M6, `docs/milestone-6.md`). Keep (re-offered each
+  morning), Drop, Later (= snooze to a chosen time), Keep the rest; Fresh start
+  (over 5 items: all but Urgent to Later in one go, with Undo). The panel slides
+  in silently once a day when a review is waiting. No guilt wording: "Yesterday
+  you finished N" only when N > 0.
+- **Done today** disclosure with Not done. **Rethink prompt** after 3
+  pushes back (snoozes or carryovers): Pick a real time / Drop it / Keep going.
 - **Undo.** A 10-second Undo bar after Done. Undo restores the exact prior
   state (`ItemStore.undoResolve`): a snoozed item goes back to the snoozed list
   with its wake time, escalation and the waiting mark come back. One exception:
@@ -144,6 +151,8 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
   PanelKeyAttribution.swift      Pure: why the panel's key status changed (log)
   NotificationRules.swift        Pure: when to ask permission, which banners
                                  stay, banner text (hide-text option)
+  MorningReview.swift            Pure morning review: greeting, yesterday line,
+                                 Fresh start offer; FreshStartUndo
   NudgeCues.swift                Pure per-item card rules: waiting mark, `pulse`
                                  (none / waitingPulse / escalatedPulse), promoted
                                  label, offers Got it (Alert only) / Snooze
@@ -179,7 +188,8 @@ Psst/
                                  field, calls EditFocus for focus borrow/restore
   Capture/CaptureHotkey.swift    KeyboardShortcuts name (default Ctrl-Option-
                                  Space), registration + conflict detection
-  Views/PanelView.swift          SwiftUI panel, EditableTitle
+  Views/PanelView.swift          SwiftUI panel, EditableTitle, PendingUndo
+  Views/MorningViews.swift       Morning review card, rethink card, Done today
   Views/InlineTextEditor.swift   NSTextView-based multi-line editor (owns focus,
                                  caret and height; replaced SwiftUI TextField)
   Alerts/SystemIdleSource.swift  IdleSource over CGEventSource idle time and the
@@ -309,7 +319,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (273 at the time of writing):
+Run the model tests (291 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -333,7 +343,8 @@ defaults write com.pwaiting.Psst PsstDebugAlertInterval -float 60
 
 Other keys: `PsstDebugUrgentInterval`, `PsstDebugPresentThreshold` (idle counted up
 to this), `PsstDebugAwayThreshold` (delivered uncounted up to this, held over
-it) and `PsstDebugLateTolerance`. Clear one with `defaults delete
+it) and `PsstDebugLateTolerance`, plus `PsstDebugClockOffset` (runs the item clock
+ahead, e.g. 86400 to test tomorrow's morning review). Clear one with `defaults delete
 com.pwaiting.Psst <key>`. Launch logs one `alert` line saying whether an override is in effect.
 
 Logs must not contain item text (or draft text): log lengths and priorities
@@ -353,7 +364,9 @@ hand-test (`docs/milestone-4.md`) is still owed.
 compile the app. **The user runs `docs/milestone-5-handtest.md`** (it includes
 checkpoint 3); do not claim the UI works until they confirm.
 
-Next: milestones 6 to 12 in the agreed order (below), written in the cloud, one
+**Milestone 6 is done in code** (`docs/milestone-6.md`), awaiting hand-test.
+
+Next: milestones 7 to 12 in the agreed order (below), written in the cloud, one
 pull request each, each with its own hand-test checklist.
 
 Known minor issues:
@@ -379,7 +392,7 @@ Known minor issues:
    Done/Snooze flow, presence rule, launch at login. Done in code (273 tests);
    awaiting the user's hand-test `docs/milestone-5-handtest.md`.
 6. Morning carryover (Keep / Drop / Later), Done today list, Fresh start,
-   "keeps getting snoozed" prompt.
+   "keeps getting snoozed" prompt. Done in code (291 tests); awaiting hand-test.
 7. Settings: alert intervals, sounds, hotkey, quiet hours, hide notification
    text, countdown indicator, short Up next list, completion celebration.
 8. Natural-language capture ("tomorrow at 2pm") and due times; rapid capture.

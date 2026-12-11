@@ -184,8 +184,26 @@ public final class ItemStore {
         guard time > now() else { throw SnoozeError.timeNotInFuture }
         mutate(id) { item in
             item.snoozedUntil = time
+            item.deferrals += 1
             NudgeScheduler.answer(&item)
         }
+    }
+
+    /// "Pick a real time" from the rethink prompt: a snooze the user commits
+    /// to, so the pushed-back count starts again.
+    public func commit(_ id: PsstItem.ID, until time: Date) throws {
+        guard time > now() else { throw SnoozeError.timeNotInFuture }
+        mutate(id) { item in
+            item.snoozedUntil = time
+            item.deferrals = 0
+            NudgeScheduler.answer(&item)
+        }
+    }
+
+    /// "Keep going" on the rethink prompt: the item stays as it is and the
+    /// prompt goes away until it has been pushed back a few more times.
+    public func keepGoing(_ id: PsstItem.ID) {
+        mutate(id) { $0.deferrals = 0 }
     }
 
     /// Ends a snooze now, from the snoozed list's "Wake now". It behaves exactly
@@ -239,6 +257,10 @@ public final class ItemStore {
 
     // MARK: - Morning carryover
 
+    /// Items handled in this morning's review (Keep, Drop or Later). Not
+    /// saved: if Psst restarts mid-review, the rest is simply offered again.
+    public private(set) var carryoverHandled: Set<PsstItem.ID> = []
+
     /// Yesterday's (or older) unfinished items, if today's carryover hasn't been
     /// completed yet. Empty means there is nothing to show.
     ///
@@ -253,15 +275,137 @@ public final class ItemStore {
             .sorted { $0.createdAt < $1.createdAt }
     }
 
+    /// This morning's review, or nil when there is nothing to review.
+    public func morningReview() -> MorningReview? {
+        let remaining = pendingCarryover().filter { !carryoverHandled.contains($0.id) }
+        guard !remaining.isEmpty else { return nil }
+        return MorningReview(
+            items: remaining,
+            finishedYesterday: finishedYesterday().count
+        )
+    }
+
+    /// Keep: the item stays as it is and is offered again tomorrow morning.
+    public func carryoverKeep(_ id: PsstItem.ID) {
+        guard carryoverItem(id) else { return }
+        carryoverHandled.insert(id)
+        mutate(id) { $0.deferrals += 1 }
+        finishCarryoverIfDone()
+    }
+
+    /// Drop from the review. Returns the item as it was, for Undo.
+    @discardableResult
+    public func carryoverDrop(_ id: PsstItem.ID) -> PsstItem? {
+        guard carryoverItem(id), let before = item(id: id) else { return nil }
+        carryoverHandled.insert(id)
+        drop(id)
+        finishCarryoverIfDone()
+        return before
+    }
+
     /// "Later": hide the item until the chosen time.
     public func carryoverLater(_ id: PsstItem.ID, until time: Date) throws {
         try snooze(id, until: time)
+        carryoverHandled.insert(id)
+        finishCarryoverIfDone()
+    }
+
+    /// "Keep the rest": everything not yet handled is kept, and the review ends.
+    public func keepRestOfCarryover() {
+        let rest = pendingCarryover().filter { !carryoverHandled.contains($0.id) }
+        for item in rest {
+            if let index = items.firstIndex(where: { $0.id == item.id }) {
+                items[index].deferrals += 1
+            }
+        }
+        completeCarryover()
+    }
+
+    /// Fresh start: every unhandled item in the review except Urgent ones is
+    /// moved to Later (until `time`) at once, and the review ends. Urgent items
+    /// stay. Returns what is needed to undo it.
+    public func freshStart(until time: Date) throws -> FreshStartUndo {
+        guard time > now() else { throw SnoozeError.timeNotInFuture }
+        let previousDay = lastCarryoverDay
+        let previousHandled = carryoverHandled
+        let targets = pendingCarryover().filter {
+            !carryoverHandled.contains($0.id) && MorningReview.freshStartMoves($0)
+        }
+        var before: [PsstItem] = []
+        for target in targets {
+            guard let index = items.firstIndex(where: { $0.id == target.id }) else { continue }
+            before.append(items[index])
+            items[index].snoozedUntil = time
+            items[index].deferrals += 1
+            NudgeScheduler.answer(&items[index])
+            carryoverHandled.insert(target.id)
+        }
+        // Urgent items stay in the review if any are left; otherwise it's done.
+        if pendingCarryover().allSatisfy({ carryoverHandled.contains($0.id) }) {
+            lastCarryoverDay = calendar.startOfDay(for: now())
+        }
+        persist()
+        return FreshStartUndo(
+            before: before,
+            until: time,
+            previousCarryoverDay: previousDay,
+            previousHandled: previousHandled
+        )
+    }
+
+    /// Undoes a fresh start: items still snoozed to that time come back as they
+    /// were, and the review is offered again. Items changed since are left alone.
+    public func undoFreshStart(_ undo: FreshStartUndo) {
+        for before in undo.before {
+            guard let index = items.firstIndex(where: { $0.id == before.id }),
+                  items[index].isActive, items[index].snoozedUntil == undo.until else { continue }
+            var restored = before
+            restored.title = items[index].title
+            items[index] = restored
+        }
+        lastCarryoverDay = undo.previousCarryoverDay
+        carryoverHandled = undo.previousHandled
+        persist()
     }
 
     /// Marks today's carryover as done, so it isn't shown again today.
     public func completeCarryover() {
         lastCarryoverDay = calendar.startOfDay(for: now())
+        carryoverHandled = []
         persist()
+    }
+
+    private func carryoverItem(_ id: PsstItem.ID) -> Bool {
+        pendingCarryover().contains { $0.id == id }
+    }
+
+    /// Ends the review once every item in it has an answer. (A dropped item
+    /// is no longer pending, so it counts as answered.)
+    private func finishCarryoverIfDone() {
+        if pendingCarryover().allSatisfy({ carryoverHandled.contains($0.id) }) {
+            completeCarryover()
+        }
+    }
+
+    // MARK: - Done today
+
+    /// Items finished (Done, not Dropped) since the start of today, most
+    /// recent first.
+    public func doneToday() -> [PsstItem] {
+        let start = calendar.startOfDay(for: now())
+        return items
+            .filter { $0.status == .done && ($0.resolvedAt ?? .distantPast) >= start }
+            .sorted { ($0.resolvedAt ?? .distantPast) > ($1.resolvedAt ?? .distantPast) }
+    }
+
+    /// Items finished yesterday, for the morning's "Yesterday you finished N".
+    public func finishedYesterday() -> [PsstItem] {
+        let today = calendar.startOfDay(for: now())
+        guard let yesterday = calendar.date(byAdding: .day, value: -1, to: today) else { return [] }
+        return items.filter {
+            guard $0.status == .done, let resolved = $0.resolvedAt else { return false }
+            return resolved >= yesterday && resolved < today
+        }
     }
 
     // MARK: - Internals

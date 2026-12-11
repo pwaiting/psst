@@ -373,12 +373,9 @@ Milestones 1 to 4 are done in code. Inline editing is complete and confirmed by
 hand-testing. Quick capture (milestone 4) is built and unit-tested; its UI
 hand-test (`docs/milestone-4.md`) is still owed.
 
-**Milestone 5 is done in code** (all steps; plan `docs/milestone-5.md`, read its
-"Resume here" note). Checkpoints 1 and 2 passed. Steps 10 (notifications), 12
-(launch at login) and 13 (docs), Undo-keeps-snooze and the dead
-`DeliveryPlan.highlight` removal were written in a cloud session that could not
-compile the app. **The user runs `docs/milestone-5-handtest.md`** (it includes
-checkpoint 3); do not claim the UI works until they confirm.
+**Milestone 5 is done and hand-tested** (plan `docs/milestone-5.md`). The user
+ran all 16 steps of `docs/milestone-5-handtest.md` (checkpoint 3 included) on
+2026-12-11: all passed, and the alert and lifecycle logs held no item text.
 
 **Milestones 6, 7 and 8 are done in code** (`docs/milestone-6.md`, `-7.md`,
 `-8.md`), awaiting hand-test.
@@ -406,8 +403,8 @@ Known minor issues:
    tests; awaiting the user's hand-test. Plan and checklist:
    `docs/milestone-4.md`.
 5. Priority tiers live: notifications, sounds, repeats, escalation, Urgent
-   Done/Snooze flow, presence rule, launch at login. Done in code (273 tests);
-   awaiting the user's hand-test `docs/milestone-5-handtest.md`.
+   Done/Snooze flow, presence rule, launch at login. Done (273 tests); hand-test
+   `docs/milestone-5-handtest.md` passed 2026-12-11.
 6. Morning carryover (Keep / Drop / Later), Done today list, Fresh start,
    "keeps getting snoozed" prompt. Done in code (291 tests); awaiting hand-test.
 7. Settings: alert intervals, sounds, hotkey, quiet hours, hide notification

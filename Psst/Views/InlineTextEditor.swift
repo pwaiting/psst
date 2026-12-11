@@ -20,6 +20,9 @@ struct InlineTextEditor: NSViewRepresentable {
     let onEscape: () -> Void
     /// The text view stopped being the first responder for any other reason.
     let onFocusLost: () -> Void
+    /// Shift-Return was pressed (quick capture: save and add another). When
+    /// nil, Shift-Return behaves like Return.
+    var onShiftReturn: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -78,7 +81,12 @@ struct InlineTextEditor: NSViewRepresentable {
             switch selector {
             case #selector(NSResponder.insertNewline(_:)):
                 // Option-Return still inserts a line break; plain Return saves.
-                parent.onReturn()
+                if let onShiftReturn = parent.onShiftReturn,
+                   NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+                    onShiftReturn()
+                } else {
+                    parent.onReturn()
+                }
                 return true
             case #selector(NSResponder.cancelOperation(_:)):
                 parent.onEscape()

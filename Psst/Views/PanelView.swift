@@ -427,6 +427,11 @@ private struct FocusCard: View {
                 }
             }
             EditableTitle(title: item.title, style: .focus, lineLimit: nil, onCommit: actions.rename)
+            if let due = item.dueAt {
+                Label("Due \(SnoozedList.wakeText(due, now: Date()))", systemImage: "calendar")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             HStack(spacing: 10) {
                 Button("Done", action: actions.done)
                     .controlSize(.large)
@@ -652,6 +657,11 @@ private struct SnoozedSection: View {
 
     private static let listHeight: CGFloat = 220
 
+    /// "3 snoozed", or "3 later" once any of them is waiting for a due time.
+    private var headline: String {
+        items.allSatisfy({ $0.isSnoozed(at: now) }) ? "\(items.count) snoozed" : "\(items.count) later"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Button {
@@ -661,7 +671,7 @@ private struct SnoozedSection: View {
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
                         .rotationEffect(.degrees(expanded ? 90 : 0))
-                    Text("\(items.count) snoozed")
+                    Text(headline)
                         .font(.caption)
                 }
                 .foregroundStyle(.secondary)
@@ -670,7 +680,7 @@ private struct SnoozedSection: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(items.count) snoozed")
+            .accessibilityLabel(headline)
             .accessibilityValue(expanded ? "expanded" : "collapsed")
             .accessibilityHint("Shows or hides the snoozed items")
 
@@ -713,8 +723,8 @@ private struct SnoozedRow: View {
                     Text(item.title)
                         .font(.callout)
                         .lineLimit(2)
-                    if let wake = item.snoozedUntil {
-                        Text("Wakes \(SnoozedList.wakeText(wake, now: now))")
+                    if let wake = item.returnsAt(now: now) {
+                        Text("\(item.isSnoozed(at: now) ? "Wakes" : "Due") \(SnoozedList.wakeText(wake, now: now))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

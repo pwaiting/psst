@@ -56,6 +56,7 @@ final class CaptureController {
             capture: capture,
             store: store,
             onSubmit: { [weak self] in self?.submit() },
+            onSubmitAndContinue: { [weak self] in self?.submit(keepOpen: true) },
             onEscape: { [weak self] in self?.dismiss(reason: "escape", restoreFocus: true) },
             onFocusLost: { [weak self] in self?.fieldLostFocus() }
         ))
@@ -124,17 +125,23 @@ final class CaptureController {
 
     // MARK: - Save and dismiss
 
-    private func submit() {
+    private func submit(keepOpen: Bool = false) {
         guard isOpen else { return }
         let chars = capture.draft.text.utf16.count
-        let priority = capture.draft.priority
+        let priority = capture.effectivePriority
+        let dated = capture.parsed != nil
         switch capture.submit() {
         case .nothingToSave:
             PsstLog.capture.notice("return on blank text: nothing saved, box stays open")
         case .saveFailed:
             PsstLog.capture.notice("save FAILED: chars=\(chars) priority=\(priority.rawValue, privacy: .public); box and draft kept")
+        case .saved where keepOpen:
+            // Rapid capture: the box stays, empty and ready for the next one.
+            PsstLog.capture.notice("saved, adding another: chars=\(chars) priority=\(priority.rawValue, privacy: .public) dated=\(dated, privacy: .public)")
+            onCaptured(priority)
+            refocusField()
         case .saved:
-            PsstLog.capture.notice("saved: chars=\(chars) priority=\(priority.rawValue, privacy: .public)")
+            PsstLog.capture.notice("saved: chars=\(chars) priority=\(priority.rawValue, privacy: .public) dated=\(dated, privacy: .public)")
             close()
             onCaptured(priority)
             EditFocus.endCapture(reason: "saved", restoreFocus: true)

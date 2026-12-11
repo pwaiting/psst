@@ -79,6 +79,10 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
   DEBUG overrides win over Settings intervals. Quiet hours: Alerts wait,
   Urgents come silently and uncounted. Up next default 3 rows; a waiting item
   is never hidden. Countdown off by default. Celebration on by default.
+- **Due times** (M8, `docs/milestone-8.md`): a dated capture strips the
+  phrase; "Keep as typed" saves verbatim. A due item waits out of sight, nudges
+  once at its time, then repeats. Normal + date = Alert. Shift-Return = save and
+  add another.
 - **Data file.** Stays version 1. Every `PsstItem` field added after the
   first release decodes with `decodeIfPresent`, so any older file opens.
 - **Unanswered nudge = pulsing border** (approved after checkpoint 2; replaces
@@ -159,6 +163,8 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
                                  settings.json storage, @Observable SettingsStore
   PanelRules.swift               Pure Countdown (next nudge) and UpNext (short
                                  list; a waiting item is never hidden)
+  NaturalDate.swift              Pure date phrases in captured text
+                                 ("tomorrow at 2pm"), cautious by design
   MorningReview.swift            Pure morning review: greeting, yesterday line,
                                  Fresh start offer; FreshStartUndo
   NudgeCues.swift                Pure per-item card rules: waiting mark, `pulse`
@@ -329,7 +335,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (310 at the time of writing):
+Run the model tests (332 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -371,10 +377,10 @@ hand-test (`docs/milestone-4.md`) is still owed.
 ran all 16 steps of `docs/milestone-5-handtest.md` (checkpoint 3 included) on
 2026-12-11: all passed, and the alert and lifecycle logs held no item text.
 
-**Milestones 6 and 7 are done in code** (`docs/milestone-6.md`,
-`docs/milestone-7.md`), awaiting hand-test.
+**Milestones 6, 7 and 8 are done in code** (`docs/milestone-6.md`, `-7.md`,
+`-8.md`), awaiting hand-test.
 
-Next: milestones 8 to 12 in the agreed order (below), written in the cloud, one
+Next: milestones 9 to 12 in the agreed order (below), written in the cloud, one
 pull request each, each with its own hand-test checklist.
 
 Known minor issues:
@@ -404,7 +410,8 @@ Known minor issues:
 7. Settings: alert intervals, sounds, hotkey, quiet hours, hide notification
    text, countdown indicator, short Up next list, completion celebration. Done
    in code (310 tests); awaiting hand-test.
-8. Natural-language capture ("tomorrow at 2pm") and due times; rapid capture.
+8. Natural-language capture ("tomorrow at 2pm") and due times; rapid capture
+   (Shift-Return). Done in code (332 tests); awaiting hand-test.
 9. Repeating items (daily, weekdays, weekly, monthly, every N days, N days
    after Done; at most one overdue copy). First tester release after this.
 10. Start button (25-minute block, then Done / More time / Stuck) and an

@@ -71,6 +71,11 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
     /// "Keep going" or committing to a real time resets it.
     public var deferrals: Int
 
+    /// When the item is due (from "tomorrow at 2pm" at capture, M8). Until then
+    /// it waits out of sight, like a snooze; at that time it nudges once by its
+    /// priority and then repeats as usual.
+    public var dueAt: Date?
+
     /// Pushed back this many times, the card asks if something else would help.
     public static let rethinkThreshold = 3
 
@@ -93,6 +98,7 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         self.escalatedAt = nil
         self.gotItAt = nil
         self.deferrals = 0
+        self.dueAt = nil
     }
 
     // Decoding is written out so that every field added after the first
@@ -101,7 +107,7 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, title, priority, status, createdAt, resolvedAt, snoozedUntil
         case lastNudgedAt, awaitingAcknowledgement, ignoredNudges, escalatedAt, gotItAt
-        case deferrals
+        case deferrals, dueAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -119,6 +125,7 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         escalatedAt = try c.decodeIfPresent(Date.self, forKey: .escalatedAt)
         gotItAt = try c.decodeIfPresent(Date.self, forKey: .gotItAt)
         deferrals = try c.decodeIfPresent(Int.self, forKey: .deferrals) ?? 0
+        dueAt = try c.decodeIfPresent(Date.self, forKey: .dueAt)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -136,6 +143,7 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         try c.encodeIfPresent(escalatedAt, forKey: .escalatedAt)
         try c.encodeIfPresent(gotItAt, forKey: .gotItAt)
         try c.encode(deferrals, forKey: .deferrals)
+        try c.encodeIfPresent(dueAt, forKey: .dueAt)
     }
 
     /// True once the user has pushed this item back often enough that the card
@@ -152,6 +160,24 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         guard awaitingAcknowledgement else { return false }
         if let gotItAt, let lastNudgedAt, gotItAt >= lastNudgedAt { return false }
         return true
+    }
+
+    /// Waiting for a due time that hasn't come yet (and hasn't been nudged).
+    public func isScheduled(at now: Date) -> Bool {
+        guard let dueAt, dueAt > now else { return false }
+        return (lastNudgedAt ?? .distantPast) < dueAt
+    }
+
+    /// Out of sight for now: snoozed, or scheduled for later.
+    public func isWaiting(at now: Date) -> Bool {
+        isSnoozed(at: now) || isScheduled(at: now)
+    }
+
+    /// When a waiting item comes back: the snooze end, else the due time.
+    public func returnsAt(now: Date) -> Date? {
+        if isSnoozed(at: now) { return snoozedUntil }
+        if isScheduled(at: now) { return dueAt }
+        return nil
     }
 
     public func isSnoozed(at now: Date) -> Bool {

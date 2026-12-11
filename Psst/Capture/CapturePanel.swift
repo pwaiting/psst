@@ -7,7 +7,7 @@ import PsstCore
 /// Spaces and over full-screen apps, and never closes the app. It is separate
 /// from the main panel so capturing never disturbs where that panel sits.
 final class CapturePanel: NSPanel {
-    static let size = NSSize(width: 480, height: 232)
+    static let size = NSSize(width: 520, height: 272)
 
     /// ⌘1, ⌘2, ⌘3 was pressed.
     var onPriorityShortcut: ((Priority) -> Void)?

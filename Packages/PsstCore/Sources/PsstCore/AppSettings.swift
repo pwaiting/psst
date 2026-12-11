@@ -59,6 +59,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var celebration: Bool
     /// Length of a Start block (M10).
     public var focusMinutes: Int
+    /// Bring in items from the Apple Reminders list "Psst" (M11). Off until the
+    /// user turns it on (it needs the Reminders permission).
+    public var remindersInbox: Bool
 
     public static let focusMinutesRange = 5...120
 
@@ -82,7 +85,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         countdownStyle: CountdownStyle = .off,
         upNextLimit: Int = 3,
         celebration: Bool = true,
-        focusMinutes: Int = 25
+        focusMinutes: Int = 25,
+        remindersInbox: Bool = false
     ) {
         self.alertIntervalMinutes = alertIntervalMinutes
         self.urgentIntervalMinutes = urgentIntervalMinutes
@@ -95,6 +99,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.upNextLimit = upNextLimit
         self.celebration = celebration
         self.focusMinutes = focusMinutes
+        self.remindersInbox = remindersInbox
     }
 
     public init(from decoder: Decoder) throws {
@@ -114,6 +119,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         upNextLimit = value(.upNextLimit, d.upNextLimit)
         celebration = value(.celebration, d.celebration)
         focusMinutes = value(.focusMinutes, d.focusMinutes)
+        remindersInbox = value(.remindersInbox, d.remindersInbox)
         self = normalized()
     }
 

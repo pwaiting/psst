@@ -36,6 +36,13 @@ targets:
         # Menu-bar app: no Dock icon. Quit from the menu bar menu.
         LSUIElement: true
         NSHumanReadableCopyright: "MIT License"
+        # psst:// links (M11): psst://add?text=…, psst://capture, psst://show
+        CFBundleURLTypes:
+          - CFBundleURLName: com.pwaiting.Psst
+            CFBundleURLSchemes: [psst]
+        # Apple Reminders inbox (M11), opt-in in Settings.
+        NSRemindersFullAccessUsageDescription: "Psst brings in what you add to your Reminders list called Psst (for example with Siri on your iPhone), then ticks it off there."
+        NSRemindersUsageDescription: "Psst brings in what you add to your Reminders list called Psst (for example with Siri on your iPhone), then ticks it off there."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pwaiting.Psst

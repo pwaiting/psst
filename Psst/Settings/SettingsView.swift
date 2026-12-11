@@ -9,7 +9,7 @@ import PsstCore
 final class SettingsWindowController {
     private let window: NSWindow
 
-    init(settings: SettingsStore, sound: NudgeSound) {
+    init(settings: SettingsStore, sound: NudgeSound, reminders: RemindersBridge?) {
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 620),
             styleMask: [.titled, .closable, .resizable],
@@ -20,6 +20,7 @@ final class SettingsWindowController {
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: SettingsView(
             settings: settings,
+            reminders: reminders,
             preview: { [weak sound] name in sound?.preview(name) }
         ))
         window.center()
@@ -34,6 +35,7 @@ final class SettingsWindowController {
 /// Every setting saves the moment it changes.
 struct SettingsView: View {
     let settings: SettingsStore
+    let reminders: RemindersBridge?
     let preview: @MainActor (String) -> Void
 
     var body: some View {
@@ -90,6 +92,17 @@ struct SettingsView: View {
 
             Section("Quick Capture") {
                 KeyboardShortcuts.Recorder("Hotkey", name: .quickCapture)
+            }
+
+            Section("From your iPhone (Apple Reminders)") {
+                Toggle("Bring in the Reminders list \"Psst\"", isOn: binding(\.remindersInbox))
+                Text("Say \"Hey Siri, add call the dentist to my Psst list\" on your iPhone, Watch or in the car. Psst brings it in and ticks it off in Reminders.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if settings.settings.remindersInbox, let reminders {
+                    Text(reminders.statusText)
+                        .font(.caption)
+                }
             }
 
             if settings.lastSaveError != nil {

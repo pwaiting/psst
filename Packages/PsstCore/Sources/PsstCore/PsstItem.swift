@@ -91,6 +91,11 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
     /// until then; at the end Psst asks Done, More time or Stuck.
     public var focusUntil: Date?
 
+    /// Where an imported item came from (M11), e.g. "reminders:<id>". Stops a
+    /// reminder being imported twice if Psst quit between saving it and
+    /// ticking it off in Reminders.
+    public var sourceID: String?
+
     /// Pushed back this many times, the card asks if something else would help.
     public static let rethinkThreshold = 3
 
@@ -118,6 +123,7 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         self.spawnedFrom = nil
         self.firstStep = nil
         self.focusUntil = nil
+        self.sourceID = nil
     }
 
     // Decoding is written out so that every field added after the first
@@ -126,7 +132,7 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, title, priority, status, createdAt, resolvedAt, snoozedUntil
         case lastNudgedAt, awaitingAcknowledgement, ignoredNudges, escalatedAt, gotItAt
-        case deferrals, dueAt, repeatRule, spawnedFrom, firstStep, focusUntil
+        case deferrals, dueAt, repeatRule, spawnedFrom, firstStep, focusUntil, sourceID
     }
 
     public init(from decoder: Decoder) throws {
@@ -150,6 +156,7 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         spawnedFrom = (try? c.decodeIfPresent(UUID.self, forKey: .spawnedFrom)) ?? nil
         firstStep = try c.decodeIfPresent(String.self, forKey: .firstStep)
         focusUntil = try c.decodeIfPresent(Date.self, forKey: .focusUntil)
+        sourceID = try c.decodeIfPresent(String.self, forKey: .sourceID)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -172,6 +179,7 @@ public struct PsstItem: Identifiable, Codable, Equatable, Sendable {
         try c.encodeIfPresent(spawnedFrom, forKey: .spawnedFrom)
         try c.encodeIfPresent(firstStep, forKey: .firstStep)
         try c.encodeIfPresent(focusUntil, forKey: .focusUntil)
+        try c.encodeIfPresent(sourceID, forKey: .sourceID)
     }
 
     /// True once the user has pushed this item back often enough that the card

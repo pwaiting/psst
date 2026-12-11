@@ -56,6 +56,11 @@ How the repeats work:
   after done. Missed days never pile up.
 - Simple settings: alert intervals, sounds, hotkey, quiet hours, a countdown to
   the next nudge.
+- Start: a 25-minute block with a check-in at the end (Done / More time /
+  Stuck), and an optional "first step" line for anything that feels too big.
+- From your iPhone: anything added to the Apple Reminders list "Psst" (say
+  "Hey Siri, add … to my Psst list") comes into Psst. Shortcuts actions and
+  `psst://add?text=…` links for launchers.
 
 ## Building
 

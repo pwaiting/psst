@@ -3,6 +3,10 @@ import PsstCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// For Shortcuts actions, which run inside the app but outside any view.
+    /// Set once launching has finished.
+    private(set) static var shared: AppDelegate?
+
     let store: ItemStore
     let quickCapture: QuickCapture
     let captureHotkey = CaptureHotkey()
@@ -19,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Shipped timings, or the DEBUG-only `defaults` override.
     private let timings = NudgeTimings.load()
     private var nudgeCoordinator: NudgeCoordinator?
+    private(set) var remindersBridge: RemindersBridge?
 
     override init() {
         // DEBUG builds may run the item clock off the real time (zero otherwise).
@@ -57,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Opens (or brings forward) the Settings window.
     func showSettings() {
         if settingsWindow == nil {
-            settingsWindow = SettingsWindowController(settings: settingsStore, sound: sound)
+            settingsWindow = SettingsWindowController(settings: settingsStore, sound: sound, reminders: remindersBridge)
         }
         settingsWindow?.show()
     }
@@ -67,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.settings = timings.nudgeSettings(for: settings)
         notifications.hideText = settings.hideNotificationText
         nudgeCoordinator?.settingsChanged()
+        remindersBridge?.setEnabled(settings.remindersInbox)
         PsstLog.panel.notice("settings applied: alert=\(settings.alertIntervalMinutes)min urgent=\(settings.urgentIntervalMinutes)min quiet=\(settings.quietHours.enabled, privacy: .public) countdown=\(settings.countdownStyle.rawValue, privacy: .public) upNext=\(settings.upNextLimit) celebration=\(settings.celebration, privacy: .public) hideText=\(settings.hideNotificationText, privacy: .public)")
     }
 
@@ -91,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        Self.shared = self
         EditFocus.startTracking()
         FloatingPanel.startTrackingKeyTriggers()
         let controller = PanelController(store: store, settings: settingsStore, sound: sound)
@@ -140,6 +147,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let coordinator = NudgeCoordinator(store: store, engine: engine, panel: controller, notifications: notifications, sound: sound)
         nudgeCoordinator = coordinator
         coordinator.start()
+
+        let reminders = RemindersBridge(store: store)
+        reminders.onImported = { [weak self] _ in self?.showAfterOutsideCapture(.normal) }
+        remindersBridge = reminders
+        reminders.setEnabled(settingsStore.settings.remindersInbox)
+    }
+
+    // MARK: - From outside (M11): psst:// links, Shortcuts, Reminders
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            // Never log the link itself: it carries item text.
+            guard let command = PsstCommand.parse(url) else {
+                PsstLog.lifecycle.notice("psst link not understood (\(url.absoluteString.utf16.count) chars)")
+                continue
+            }
+            handle(command)
+        }
+    }
+
+    private func handle(_ command: PsstCommand) {
+        switch command {
+        case .add(let text, let priority, let readDates):
+            captureFromOutside(text, priority: priority, readDates: readDates, source: "link")
+        case .openCapture(let text):
+            if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // Never replace a kept draft: add the new text after it.
+                let kept = quickCapture.draft.text
+                let blank = kept.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                quickCapture.setText(blank ? text : kept + "\n" + text)
+            }
+            captureController?.open(source: "link")
+        case .show:
+            PsstLog.lifecycle.notice("psst link: show")
+            panelController?.bringToFront()
+        }
+    }
+
+    /// Adds an item from a link or a Shortcut, then shows it the way a capture
+    /// from the box would. Returns nil if there was nothing to add or the store
+    /// refused it.
+    @discardableResult
+    func captureFromOutside(_ text: String, priority: Priority?, readDates: Bool, source: String) -> PsstItem? {
+        guard let item = store.capture(text, priority: priority, readDates: readDates) else {
+            PsstLog.lifecycle.notice("capture from \(source, privacy: .public) refused (\(text.utf16.count) chars)")
+            return nil
+        }
+        PsstLog.lifecycle.notice("captured from \(source, privacy: .public): chars=\(item.title.utf16.count) priority=\(item.priority.rawValue, privacy: .public) due=\(item.dueAt != nil, privacy: .public) saved=\(self.store.lastSaveError == nil, privacy: .public)")
+        showAfterOutsideCapture(item.priority)
+        return item
+    }
+
+    private func showAfterOutsideCapture(_ priority: Priority) {
+        notifications.askPermissionIfNeeded(for: priority)
+        if priority == .normal {
+            panelController?.show()
+        } else {
+            panelController?.slideIn()
+        }
     }
 
     /// Psst is launched again while already running (Spotlight, Finder, Dock).

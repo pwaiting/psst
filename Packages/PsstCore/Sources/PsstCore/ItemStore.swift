@@ -82,6 +82,48 @@ public final class ItemStore {
         return item
     }
 
+    /// Captures text from outside the capture box (a psst:// link, Shortcuts,
+    /// Apple Reminders), with the same rules: dates in the text are read (unless
+    /// `readDates` is false) and taken out of the title, and a Normal item with
+    /// a date becomes an Alert. `priority` nil means "not chosen" (Normal).
+    /// `sourceID`, when given, makes the capture idempotent: if an item with it
+    /// already exists, that item is returned and nothing is added.
+    @discardableResult
+    public func capture(
+        _ text: String,
+        priority: Priority? = nil,
+        dueAt explicitDue: Date? = nil,
+        readDates: Bool = true,
+        sourceID: String? = nil
+    ) -> PsstItem? {
+        if let sourceID, let existing = items.first(where: { $0.sourceID == sourceID }) {
+            // It may never have reached the disk: write again if the last save failed.
+            if lastSaveError != nil { persist() }
+            return existing
+        }
+        let parsed = readDates ? NaturalDate.parse(text, now: now(), calendar: calendar) : nil
+        let due = explicitDue ?? parsed?.dueAt
+        var chosen = priority ?? .normal
+        if due != nil, priority == nil || priority == .normal { chosen = .alert }
+        guard var item = add(
+            title: parsed?.title ?? text,
+            priority: chosen,
+            dueAt: due,
+            repeatRule: parsed?.repeatRule
+        ) else { return nil }
+        if let sourceID, let index = items.firstIndex(where: { $0.id == item.id }) {
+            items[index].sourceID = sourceID
+            item = items[index]
+            persist()
+        }
+        return item
+    }
+
+    /// The item an outside caller means by "next": the focus item.
+    public func nextItem() -> PsstItem? {
+        visibleItems().first
+    }
+
     /// Calls `handler` with the saved document after every save that succeeds
     /// (never after a failed one). Runs inside the mutating call, so keep it
     /// short and don't change the store from it.

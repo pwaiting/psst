@@ -4,11 +4,11 @@ import PsstCore
 // Shortcuts actions (M11): Add to Psst, Show Psst, What's next. They run in
 // the Psst app itself and go through the same capture rules as everything else.
 
-enum PriorityChoice: String, AppEnum {
+enum IntentPriority: String, AppEnum {
     case normal, alert, urgent
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Priority"
-    static let caseDisplayRepresentations: [PriorityChoice: DisplayRepresentation] = [
+    static let caseDisplayRepresentations: [IntentPriority: DisplayRepresentation] = [
         .normal: "Normal",
         .alert: "Alert",
         .urgent: "Urgent",
@@ -29,7 +29,7 @@ struct AddPsstItemIntent: AppIntent {
     var text: String
 
     @Parameter(title: "Priority")
-    var priority: PriorityChoice?
+    var priority: IntentPriority?
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {

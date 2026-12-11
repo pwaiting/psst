@@ -7,7 +7,7 @@ struct PsstApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        MenuBarExtra("Psst", systemImage: "bell") {
+        MenuBarExtra {
             MenuContent(
                 delegate: delegate,
                 capture: delegate.quickCapture,
@@ -15,7 +15,19 @@ struct PsstApp: App {
                 notifications: delegate.notifications,
                 launchAtLogin: delegate.launchAtLogin
             )
+        } label: {
+            BellLabel(bell: delegate.bell)
         }
+    }
+}
+
+/// The menu-bar icon: rings on a nudge, shows a dot while one is unanswered.
+private struct BellLabel: View {
+    let bell: BellIcon
+
+    var body: some View {
+        Image(systemName: bell.symbol)
+            .accessibilityLabel("Psst")
     }
 }
 

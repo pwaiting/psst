@@ -28,6 +28,8 @@ targets:
     dependencies:
       - package: PsstCore
       - package: KeyboardShortcuts
+      # Desktop widget (M12), embedded in Psst.app/Contents/PlugIns.
+      - target: PsstWidget
     info:
       path: Psst/Info.plist
       properties:
@@ -43,6 +45,8 @@ targets:
         # Apple Reminders inbox (M11), opt-in in Settings.
         NSRemindersFullAccessUsageDescription: "Psst brings in what you add to your Reminders list called Psst (for example with Siri on your iPhone), then ticks it off there."
         NSRemindersUsageDescription: "Psst brings in what you add to your Reminders list called Psst (for example with Siri on your iPhone), then ticks it off there."
+        # Calendar-aware hold (M12), opt-in in Settings. Read only.
+        NSCalendarsFullAccessUsageDescription: "Psst checks whether you're in a busy calendar event, so it can hold Alerts and keep Urgent nudges silent until you're out. It never changes your calendars."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pwaiting.Psst
@@ -52,3 +56,37 @@ targets:
         DEVELOPMENT_TEAM: ""
         ENABLE_HARDENED_RUNTIME: NO
         GENERATE_INFOPLIST_FILE: NO
+
+  # Desktop widget (M12). Reads widget.json, which the app writes; never writes.
+  PsstWidget:
+    type: app-extension
+    platform: macOS
+    sources:
+      - PsstWidget
+    dependencies:
+      - package: PsstCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: PsstWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Psst
+        LSMinimumSystemVersion: "14.0"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: PsstWidget/PsstWidget.entitlements
+      # XcodeGen writes this file from here; keep the two in step.
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.temporary-exception.files.home-relative-path.read-only:
+          - /Library/Application Support/Psst/
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pwaiting.Psst.Widget
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        ENABLE_HARDENED_RUNTIME: NO
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES

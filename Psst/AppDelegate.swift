@@ -24,6 +24,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let timings = NudgeTimings.load()
     private var nudgeCoordinator: NudgeCoordinator?
     private(set) var remindersBridge: RemindersBridge?
+    let calendarHold = CalendarHoldSource()
+    /// The menu-bar bell's symbol (rings on a nudge, dot while unanswered).
+    let bell = BellIcon()
+    private var widgetWriter: WidgetSnapshotWriter?
 
     override init() {
         // DEBUG builds may run the item clock off the real time (zero otherwise).
@@ -62,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Opens (or brings forward) the Settings window.
     func showSettings() {
         if settingsWindow == nil {
-            settingsWindow = SettingsWindowController(settings: settingsStore, sound: sound, reminders: remindersBridge)
+            settingsWindow = SettingsWindowController(settings: settingsStore, sound: sound, reminders: remindersBridge, calendar: calendarHold)
         }
         settingsWindow?.show()
     }
@@ -73,6 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notifications.hideText = settings.hideNotificationText
         nudgeCoordinator?.settingsChanged()
         remindersBridge?.setEnabled(settings.remindersInbox)
+        calendarHold.setEnabled(settings.calendarHold)
+        widgetWriter?.update()
         PsstLog.panel.notice("settings applied: alert=\(settings.alertIntervalMinutes)min urgent=\(settings.urgentIntervalMinutes)min quiet=\(settings.quietHours.enabled, privacy: .public) countdown=\(settings.countdownStyle.rawValue, privacy: .public) upNext=\(settings.upNextLimit) celebration=\(settings.celebration, privacy: .public) hideText=\(settings.hideNotificationText, privacy: .public)")
     }
 
@@ -134,8 +140,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let engine = NudgeEngine(store: store, idleSource: SystemIdleSource(), policy: timings.presence)
         engine.isQuiet = { [weak self] in
             guard let self else { return false }
-            return self.settingsStore.settings.quietHours.contains(self.store.currentDate())
+            if self.settingsStore.settings.quietHours.contains(self.store.currentDate()) { return true }
+            // In a busy calendar event: the same treatment as quiet hours.
+            return self.calendarHold.isBusy()
         }
+        calendarHold.setEnabled(settingsStore.settings.calendarHold)
+        notifications.hideTextNow = { [weak self] in self?.calendarHold.isBusy() ?? false }
         sound.soundName = { [weak self] cue in
             (self?.settingsStore.settings ?? AppSettings()).soundName(for: cue)
         }
@@ -146,12 +156,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let coordinator = NudgeCoordinator(store: store, engine: engine, panel: controller, notifications: notifications, sound: sound)
         nudgeCoordinator = coordinator
+        bell.start(store: store)
+        coordinator.onRing = { [weak self] escalated in self?.bell.ring(escalated: escalated) }
         coordinator.start()
 
         let reminders = RemindersBridge(store: store)
         reminders.onImported = { [weak self] _ in self?.showAfterOutsideCapture(.normal) }
         remindersBridge = reminders
         reminders.setEnabled(settingsStore.settings.remindersInbox)
+
+        let widget = WidgetSnapshotWriter(store: store) { [weak self] in
+            guard let self else { return false }
+            return self.settingsStore.settings.hideNotificationText || self.calendarHold.isBusy()
+        }
+        widgetWriter = widget
+        widget.start()
     }
 
     // MARK: - From outside (M11): psst:// links, Shortcuts, Reminders

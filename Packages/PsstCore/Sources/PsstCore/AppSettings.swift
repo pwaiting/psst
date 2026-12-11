@@ -62,6 +62,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// Bring in items from the Apple Reminders list "Psst" (M11). Off until the
     /// user turns it on (it needs the Reminders permission).
     public var remindersInbox: Bool
+    /// Calendar-aware hold (M12): during a busy calendar event, treat nudges
+    /// like quiet hours and hide banner text. Off until turned on (it needs the
+    /// Calendars permission).
+    public var calendarHold: Bool
 
     public static let focusMinutesRange = 5...120
 
@@ -86,7 +90,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         upNextLimit: Int = 3,
         celebration: Bool = true,
         focusMinutes: Int = 25,
-        remindersInbox: Bool = false
+        remindersInbox: Bool = false,
+        calendarHold: Bool = false
     ) {
         self.alertIntervalMinutes = alertIntervalMinutes
         self.urgentIntervalMinutes = urgentIntervalMinutes
@@ -100,6 +105,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.celebration = celebration
         self.focusMinutes = focusMinutes
         self.remindersInbox = remindersInbox
+        self.calendarHold = calendarHold
     }
 
     public init(from decoder: Decoder) throws {
@@ -120,6 +126,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         celebration = value(.celebration, d.celebration)
         focusMinutes = value(.focusMinutes, d.focusMinutes)
         remindersInbox = value(.remindersInbox, d.remindersInbox)
+        calendarHold = value(.calendarHold, d.calendarHold)
         self = normalized()
     }
 

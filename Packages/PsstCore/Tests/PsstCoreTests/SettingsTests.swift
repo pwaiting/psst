@@ -26,10 +26,13 @@ import Testing
 
     @Test func theRemindersInboxIsOffUntilTurnedOnAndSurvivesARoundTrip() throws {
         #expect(!AppSettings().remindersInbox)
+        #expect(!AppSettings().calendarHold)
         var s = AppSettings()
         s.remindersInbox = true
+        s.calendarHold = true
         let back = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(s))
         #expect(back.remindersInbox)
+        #expect(back.calendarHold)
     }
 
     @Test func aWrongTypeForOneFieldOnlyLosesThatField() throws {

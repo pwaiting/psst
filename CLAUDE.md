@@ -94,6 +94,12 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
   a reminder is ticked off only once its item is on disk, never imported twice
   (`sourceID`). Links and Shortcuts add directly (no confirmation), with the
   capture box's date rules; `psst://capture?text=` never replaces a kept draft.
+- **Widget and calendar** (M12, `docs/milestone-12.md`): the widget only reads
+  `widget.json`; the app is the only writer of items. Calendar hold is opt-in
+  and read-only; busy = timed, Busy/Unavailable, not declined or cancelled;
+  Alerts wait, Urgents silent and uncounted, banner/widget text hidden.
+  Menu-bar bell: rings ~1 s per Alert/Urgent nudge, steady dot while unanswered
+  (filled when escalated); never animates otherwise; Reduce Motion = dot only.
 - **Data file.** Stays version 1. Every `PsstItem` field added after the
   first release decodes with `decodeIfPresent`, so any older file opens.
 - **Unanswered nudge = pulsing border** (approved after checkpoint 2; replaces
@@ -198,6 +204,11 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
   HotkeyStatus.swift             Pure "will the hotkey work?" decision
   Bridges.swift                  Pure psst:// link parsing (PsstCommand) and
                                  Reminders inbox rules (ReminderInbox)
+  CalendarHold.swift             Pure BusyEvent / BusyTimes (which events hold
+                                 nudges; back-to-back meetings merged)
+  WidgetSnapshot.swift           What the widget shows; widget.json read/write
+  MenuBarBell.swift              Pure bell icon rules: dot while unanswered,
+                                 ring frames on a nudge, Reduce Motion
 Psst/
   PsstApp.swift                  MenuBarExtra (bell): Show Psst, Quick Capture
                                  (+ hotkey-conflict line), Quit
@@ -233,6 +244,11 @@ Psst/
   Bridges/RemindersBridge.swift  EventKit Reminders inbox (opt-in), ticks off
                                  imported reminders
   Bridges/PsstIntents.swift      App Intents: Add to Psst, What's next, Show
+  Bridges/CalendarHoldSource.swift  EventKit busy check (opt-in, read only)
+  Widget/WidgetSnapshotWriter.swift  Writes widget.json, reloads the widget
+  Alerts/BellIcon.swift          Menu-bar bell symbol (rings, dot)
+PsstWidget/                      WidgetKit extension (sandboxed, read-only
+                                 exception for the Psst folder); never writes
   Lifecycle/LaunchAtLogin.swift  SMAppService.mainApp + LoginItemPolicy, menu
                                  toggle, `lifecycle` log
   Alerts/NudgeSound.swift        System sounds per SoundCue (Glass, Funk, Sosumi x2)
@@ -353,7 +369,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (375 at the time of writing):
+Run the model tests (387 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -395,11 +411,12 @@ hand-test (`docs/milestone-4.md`) is still owed.
 ran all 16 steps of `docs/milestone-5-handtest.md` (checkpoint 3 included) on
 2026-12-11: all passed, and the alert and lifecycle logs held no item text.
 
-**Milestones 6 to 11 are done in code** (`docs/milestone-6.md` to `-11.md`),
+**Milestones 6 to 12 are done in code** (`docs/milestone-6.md` to `-12.md`),
 awaiting hand-test. Tester build steps: `docs/release.md`.
 
-Next: milestones 11 and 12 in the agreed order (below), written in the cloud, one
-pull request each, each with its own hand-test checklist.
+Next: the user's hand-tests (M5 to M12) and fixing whatever the first Mac
+build reports. Then the roadmap in the README. Each milestone is on its own
+branch (`claude/psst-m6` … `-m12`, stacked) for one pull request each.
 
 Known minor issues:
 
@@ -438,7 +455,10 @@ Known minor issues:
     Done in code (362 tests); awaiting hand-test.
 11. Apple Reminders "Psst" list as an inbox (Siri capture), Shortcuts actions
     and psst:// links. Done in code (375 tests); awaiting hand-test.
-12. Desktop widget and calendar-aware hold.
+12. Desktop widget (read-only, opens the panel) and calendar-aware hold
+    (busy event = quiet-hours treatment plus hidden text). Plus the menu-bar bell
+    (rings on a nudge, dot while unanswered). Done in code (387 tests);
+    awaiting hand-test. The widget may need a Personal Team signature.
 
 No points, levels or streaks, ever (decided): only an optional completion
 sound/animation and a Done today count.

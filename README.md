@@ -61,6 +61,8 @@ How the repeats work:
 - From your iPhone: anything added to the Apple Reminders list "Psst" (say
   "Hey Siri, add … to my Psst list") comes into Psst. Shortcuts actions and
   `psst://add?text=…` links for launchers.
+- A desktop widget with what's next, and an optional calendar-aware hold:
+  during a busy meeting, Alerts wait and Urgents come silently.
 
 ## Building
 

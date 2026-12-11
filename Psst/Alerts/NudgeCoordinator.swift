@@ -27,6 +27,8 @@ final class NudgeCoordinator {
     private let panel: PanelController
     private let notifications: NotificationService
     private let sound: NudgeSound
+    /// Rings the menu-bar bell; true when a nudge is an escalated Urgent.
+    var onRing: (@MainActor (Bool) -> Void)?
 
     private var timer: DispatchSourceTimer?
     private var timerDue: Date?
@@ -99,6 +101,8 @@ final class NudgeCoordinator {
             // Saved first (inside the engine), delivered after.
             if plan.showPanel { panel.nudge(nudged: result.nudges.map(\.itemID)) }
             if let cue = plan.sound { sound.play(cue) }
+            let ringing = result.nudges.filter { $0.priority != .normal }
+            if !ringing.isEmpty { onRing?(ringing.contains { $0.intensity == .escalated }) }
             // The secondary channel. Covers items that reached Psst without a
             // capture (and so without the permission prompt) too.
             if let first = result.nudges.first { notifications.askPermissionIfNeeded(for: first.priority) }

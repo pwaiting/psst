@@ -25,6 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var nudgeCoordinator: NudgeCoordinator?
     private(set) var remindersBridge: RemindersBridge?
     let calendarHold = CalendarHoldSource()
+    /// The menu-bar bell's symbol (rings on a nudge, dot while unanswered).
+    let bell = BellIcon()
     private var widgetWriter: WidgetSnapshotWriter?
 
     override init() {
@@ -154,6 +156,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let coordinator = NudgeCoordinator(store: store, engine: engine, panel: controller, notifications: notifications, sound: sound)
         nudgeCoordinator = coordinator
+        bell.start(store: store)
+        coordinator.onRing = { [weak self] escalated in self?.bell.ring(escalated: escalated) }
         coordinator.start()
 
         let reminders = RemindersBridge(store: store)

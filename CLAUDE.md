@@ -98,6 +98,8 @@ Also read `README.md` (feature scope), `PRINCIPLES.md` and `CONTRIBUTING.md`.
   `widget.json`; the app is the only writer of items. Calendar hold is opt-in
   and read-only; busy = timed, Busy/Unavailable, not declined or cancelled;
   Alerts wait, Urgents silent and uncounted, banner/widget text hidden.
+  Menu-bar bell: rings ~1 s per Alert/Urgent nudge, steady dot while unanswered
+  (filled when escalated); never animates otherwise; Reduce Motion = dot only.
 - **Data file.** Stays version 1. Every `PsstItem` field added after the
   first release decodes with `decodeIfPresent`, so any older file opens.
 - **Unanswered nudge = pulsing border** (approved after checkpoint 2; replaces
@@ -205,6 +207,8 @@ Packages/PsstCore/               Model, persistence, scheduling (swift-testing)
   CalendarHold.swift             Pure BusyEvent / BusyTimes (which events hold
                                  nudges; back-to-back meetings merged)
   WidgetSnapshot.swift           What the widget shows; widget.json read/write
+  MenuBarBell.swift              Pure bell icon rules: dot while unanswered,
+                                 ring frames on a nudge, Reduce Motion
 Psst/
   PsstApp.swift                  MenuBarExtra (bell): Show Psst, Quick Capture
                                  (+ hotkey-conflict line), Quit
@@ -242,6 +246,7 @@ Psst/
   Bridges/PsstIntents.swift      App Intents: Add to Psst, What's next, Show
   Bridges/CalendarHoldSource.swift  EventKit busy check (opt-in, read only)
   Widget/WidgetSnapshotWriter.swift  Writes widget.json, reloads the widget
+  Alerts/BellIcon.swift          Menu-bar bell symbol (rings, dot)
 PsstWidget/                      WidgetKit extension (sandboxed, read-only
                                  exception for the Psst folder); never writes
   Lifecycle/LaunchAtLogin.swift  SMAppService.mainApp + LoginItemPolicy, menu
@@ -364,7 +369,7 @@ Build the app (output to the gitignored `build/` directory):
 xcodebuild -project Psst.xcodeproj -scheme Psst -configuration Debug -derivedDataPath build build
 ```
 
-Run the model tests (382 at the time of writing):
+Run the model tests (387 at the time of writing):
 
 ```sh
 cd Packages/PsstCore; and swift test
@@ -451,8 +456,9 @@ Known minor issues:
 11. Apple Reminders "Psst" list as an inbox (Siri capture), Shortcuts actions
     and psst:// links. Done in code (375 tests); awaiting hand-test.
 12. Desktop widget (read-only, opens the panel) and calendar-aware hold
-    (busy event = quiet-hours treatment plus hidden text). Done in code (382
-    tests); awaiting hand-test. The widget may need a Personal Team signature.
+    (busy event = quiet-hours treatment plus hidden text). Plus the menu-bar bell
+    (rings on a nudge, dot while unanswered). Done in code (387 tests);
+    awaiting hand-test. The widget may need a Personal Team signature.
 
 No points, levels or streaks, ever (decided): only an optional completion
 sound/animation and a Done today count.

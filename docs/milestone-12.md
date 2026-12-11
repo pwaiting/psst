@@ -20,7 +20,16 @@ widget is new ground for an ad-hoc signed build: see "Signing" below.
   don't count; back-to-back meetings are one stretch. Psst only reads
   calendars and never reads or logs event titles.
 
+- **Menu-bar bell** (ACTION NEED #17, approved). The bell rings for about a
+  second when an Alert or Urgent nudge arrives (longer for an escalated
+  Urgent), then shows a steady dot while any nudge on screen is unanswered
+  (filled for an escalated Urgent). It never moves without a nudge. Reduce
+  Motion: the dot only.
+
 ## Design
+
+`MenuBarBell.swift` (mark, symbols, ring frames) in PsstCore; `Alerts/BellIcon.swift`
+runs the frames and is the `MenuBarExtra` label; `NudgeCoordinator.onRing`.
 
 PsstCore `CalendarHold.swift` (`BusyEvent`, `BusyTimes`: merged stretches,
 `isBusy`, `busyUntil`), `WidgetSnapshot.swift` (what the widget shows, built from

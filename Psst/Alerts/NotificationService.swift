@@ -31,6 +31,9 @@ final class NotificationService {
     private(set) var permission: Permission = .unknown
     /// From Settings (milestone 7): banners say only the priority, not the text.
     var hideText = false
+    /// Hide the text for now even if Settings doesn't (M12: in a busy
+    /// calendar event, when the screen may be shared).
+    @ObservationIgnored var hideTextNow: @MainActor () -> Bool = { false }
 
     @ObservationIgnored private let center = UNUserNotificationCenter.current()
     @ObservationIgnored private let clickHandler = NotificationClickHandler()
@@ -121,7 +124,7 @@ final class NotificationService {
     func post(_ drafts: [NotificationDraft], items: [PsstItem]) {
         guard !drafts.isEmpty, permission != .denied else { return }
         for draft in drafts {
-            guard let text = NotificationRules.text(for: draft, items: items, hideText: hideText) else { continue }
+            guard let text = NotificationRules.text(for: draft, items: items, hideText: hideText || hideTextNow()) else { continue }
             let content = UNMutableNotificationContent()
             content.title = text.title
             content.body = text.body

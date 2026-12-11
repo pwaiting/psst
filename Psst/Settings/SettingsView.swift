@@ -9,7 +9,7 @@ import PsstCore
 final class SettingsWindowController {
     private let window: NSWindow
 
-    init(settings: SettingsStore, sound: NudgeSound, reminders: RemindersBridge?) {
+    init(settings: SettingsStore, sound: NudgeSound, reminders: RemindersBridge?, calendar: CalendarHoldSource) {
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 620),
             styleMask: [.titled, .closable, .resizable],
@@ -21,6 +21,7 @@ final class SettingsWindowController {
         window.contentView = NSHostingView(rootView: SettingsView(
             settings: settings,
             reminders: reminders,
+            calendar: calendar,
             preview: { [weak sound] name in sound?.preview(name) }
         ))
         window.center()
@@ -36,6 +37,7 @@ final class SettingsWindowController {
 struct SettingsView: View {
     let settings: SettingsStore
     let reminders: RemindersBridge?
+    let calendar: CalendarHoldSource
     let preview: @MainActor (String) -> Void
 
     var body: some View {
@@ -92,6 +94,17 @@ struct SettingsView: View {
 
             Section("Quick Capture") {
                 KeyboardShortcuts.Recorder("Hotkey", name: .quickCapture)
+            }
+
+            Section("Calendar") {
+                Toggle("Hold nudges during busy calendar events", isOn: binding(\.calendarHold))
+                Text("While you're in a meeting, Alerts wait until it ends and Urgents come silently, with their text hidden in banners and the widget. All-day, free, tentative and declined events don't count.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if settings.settings.calendarHold {
+                    Text(calendar.statusText)
+                        .font(.caption)
+                }
             }
 
             Section("From your iPhone (Apple Reminders)") {
